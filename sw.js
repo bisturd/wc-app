@@ -1,7 +1,7 @@
 // Funcionamento offline do app instalado.
 // Estratégia: tenta a internet primeiro (para pegar a versão nova) e, sem conexão,
 // usa a cópia guardada. Os DADOS não passam por aqui: ficam no IndexedDB do aparelho.
-const CACHE = 'workspace-core-0.4.64-126c1166';
+const CACHE = 'workspace-core-0.4.65-de45c532';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
