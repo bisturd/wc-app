@@ -372,7 +372,7 @@ const carrega = (src) => new Promise((ok, erro) => { const s = document.createEl
 let conversao = null, cancelou = false;
 async function exportaVideo() {
   if (!('VideoEncoder' in window)) { diz('Este navegador não sabe gravar vídeo. Atualize o iPhone (iOS 16.4 ou mais novo) ou use o Chrome no computador.'); return null; }
-  if (!window.Mediabunny) await carrega('https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.cjs');
+  if (!window.Mediabunny) await carrega('mediabunny.js');
   const M = window.Mediabunny, c = nova(W, H), k = c.getContext('2d', leitura);
   const saida = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
   conversao = await M.Conversion.init({
