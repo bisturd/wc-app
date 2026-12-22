@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Borracha de legendas</title>
+<meta name="claude:search" content="Ferramenta para apagar legendas, textos e marcas d'água de fotos e vídeos. A pessoa abre um arquivo, marca o que quer tirar com retângulo ou pincel, compara antes e depois e salva o resultado. Tudo roda no próprio aparelho. Visual rosa de borracha escolar com azul. Removedor de texto, limpador de vídeo, inpainting.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-title" content="Borracha">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="icon" type="image/png" href="icone.png">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7b3bd,#3a1720);--ink:light-dark(#1b1630,#ffe9ec);--card:light-dark(#fff,#240d14);--azul:light-dark(#2343c4,#9db2ff);--sobre:light-dark(#fff,#14102a);--linha:light-dark(#1b163033,#ffe9ec40)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1240px;margin:auto;padding:16px max(16px,3vw)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:34px;line-height:1.05;font-weight:800;margin:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start;padding-top:0}
+#palco{display:grid;justify-items:center;background:light-dark(#1b1630,#12060a);border-radius:18px;padding:10px}
+#quadro{position:relative;line-height:0}
+#tela{max-width:100%;max-height:66vh;border-radius:8px}
+#marcas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#quadro.pegar #marcas{cursor:copy}
+#barra{display:flex;gap:10px;width:100%;align-items:center;color:#ffe9ec;padding:8px 6px 0;font-size:14px}
+#barra label{flex:none}
+aside{background:var(--card);border-radius:18px;padding:16px;display:grid;gap:16px}
+fieldset{border:0;margin:0;padding:0}
+legend,.t{font-weight:500;padding:0;margin-bottom:6px;display:block}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button,.arq{font:500 16px/1.2 Rubik,system-ui,sans-serif;min-height:44px;padding:10px 14px;border-radius:12px;border:1.5px solid var(--linha);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.seg button{flex:1 1 auto}
+button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+.forte{background:var(--azul);color:var(--sobre);border-color:transparent}
+#barra button{color:#ffe9ec;border-color:#ffe9ec55}
+:focus-visible,.arq:focus-within{outline:3px solid var(--azul);outline-offset:2px}
+.arq input{position:absolute;opacity:0;width:1px;height:1px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--azul)}
+#barra input{accent-color:#f7b3bd;flex:1}
+.bola{width:18px;height:18px;border-radius:50%;border:1.5px solid #888;margin-right:7px}
+progress{width:100%;height:12px;accent-color:var(--azul)}
+#pronto{display:grid;gap:10px;scroll-margin:12px}#previa>*{display:block;width:100%;max-height:50vh;object-fit:contain;border-radius:10px;-webkit-touch-callout:default}#aviso{margin:0}
+#recado{margin:0;min-height:1.5em}
+small{font-size:14px;opacity:.85}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#tela{max-height:54vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Borracha</h1>
+  <label class="arq forte">Abrir foto ou vídeo<input id="arquivo" type="file" accept="image/*,video/*"></label>
+</header>
+<main>
+  <section id="palco" aria-label="Imagem">
+    <div id="quadro"><canvas id="tela"></canvas><canvas id="marcas" aria-label="Arraste para marcar o que apagar"></canvas></div>
+    <div id="barra"><label for="corte">Antes / depois</label><input id="corte" type="range" min="0" max="100" value="50"></div>
+    <div id="barraVideo" hidden style="display:flex;gap:10px;width:100%;align-items:center;padding:8px 6px 0">
+      <button id="tocar" type="button" style="color:#ffe9ec;border-color:#ffe9ec55">Tocar</button><input id="tempo" type="range" min="0" max="1" step="0.01" value="0" aria-label="Posição no vídeo">
+    </div>
+  </section>
+  <aside>
+    <p id="recado" role="status">Este é um exemplo. Abra o seu arquivo e arraste o dedo por cima do que quer tirar.</p>
+    <fieldset><legend>Marcar com</legend>
+      <div class="seg" id="ferramenta"><button type="button" data-v="ret">Retângulo</button><button type="button" data-v="pincel">Pincel</button></div>
+      <div id="blocoPincel"><label class="t" for="grossura" style="margin-top:10px">Grossura do pincel</label><input id="grossura" type="range" min="1" max="15" value="4"></div>
+      <div class="seg" style="margin-top:8px"><button type="button" id="desfazer">Desfazer</button><button type="button" id="zerar">Tirar marcas</button></div>
+    </fieldset>
+    <fieldset><legend>O que apagar na marca</legend>
+      <div class="seg" id="modo"><button type="button" data-v="letras">Só as letras</button><button type="button" data-v="area">Área toda</button></div>
+    </fieldset>
+    <div id="blocoLetras">
+      <span class="t">Cor da letra</span>
+      <div class="seg" id="cores"></div>
+      <label class="t" for="tolerancia" style="margin-top:12px">Variação da cor</label><input id="tolerancia" type="range" min="10" max="120" value="55">
+      <label class="t" for="contorno">Contorno e sombra da letra</label><input id="contorno" type="range" min="1" max="24" value="9">
+    </div>
+    <div id="andamento" hidden><progress id="prog" max="1" value="0"></progress><button type="button" id="cancelar" style="margin-top:8px">Cancelar</button></div>
+    <button type="button" id="salvar" class="forte">Finalizar foto</button>
+    <div id="pronto" hidden>
+      <span class="t">Ficou pronto</span>
+      <div id="previa"></div>
+      <button type="button" id="guardar" class="forte">Salvar no aparelho</button>
+      <p id="aviso" role="status"></p>
+    </div>
+    <small>O arquivo não sai do seu aparelho. Use em conteúdo seu ou que você tem permissão para editar.</small>
+  </aside>
+</main>
+<script src="limpar.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const tela = $('tela'), ctx = tela.getContext('2d');
+const marcas = $('marcas'), mctx = marcas.getContext('2d');
+const nova = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const leitura = { willReadFrequently: true };
+
+let W = 0, H = 0, orig, limpo, video = null, arquivo = null, nome = 'exemplo';
+let formas = [], areas = null, pronto = null, vez = 0, exportando = false;
+const cfg = { ferramenta: 'ret', modo: 'letras', cor: [255, 255, 255], tolerancia: 55, contorno: 9, grossura: 4 };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('borracha') || '{}')); } catch {}
+const guarda = () => { try { localStorage.setItem('borracha', JSON.stringify(cfg)); } catch {} };
+const diz = (t) => { $('recado').textContent = t; };
+
+// ---------- Marcas ----------
+const caixa = (f) => {
+  if (f.t === 'ret') return [Math.min(f.x, f.x2), Math.min(f.y, f.y2), Math.max(f.x, f.x2), Math.max(f.y, f.y2)];
+  const xs = f.p.map((p) => p[0]), ys = f.p.map((p) => p[1]), r = f.r;
+  return [xs.reduce((a, b) => Math.min(a, b)) - r, ys.reduce((a, b) => Math.min(a, b)) - r, xs.reduce((a, b) => Math.max(a, b)) + r, ys.reduce((a, b) => Math.max(a, b)) + r];
+};
+const pinta = (c, f) => {
+  if (f.t === 'ret') { const [a, b, d, e] = caixa(f); c.fillRect(a, b, d - a, e - b); return; }
+  c.lineWidth = f.r * 2; c.lineCap = c.lineJoin = 'round'; c.beginPath();
+  f.p.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+  if (f.p.length === 1) c.lineTo(f.p[0][0] + 0.01, f.p[0][1]);
+  c.stroke();
+};
+// Junta marcas vizinhas e guarda, para cada grupo, o recorte da imagem que precisa ser lido.
+function calculaAreas() {
+  if (areas) return areas;
+  if (!formas.length) return (areas = []);
+  const folga = (b) => (video ? 24 : Math.min(700, Math.max(60, 0.8 * Math.max(b[2] - b[0], b[3] - b[1])))) + cfg.contorno * escala();
+  let gs = formas.map(caixa), mudou = true;
+  while (mudou) {
+    mudou = false;
+    for (let i = 0; i < gs.length && !mudou; i++) for (let j = i + 1; j < gs.length; j++) {
+      const a = gs[i], b = gs[j], k = 30;
+      if (a[0] - k < b[2] && b[0] - k < a[2] && a[1] - k < b[3] && b[1] - k < a[3]) {
+        gs[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+        gs.splice(j, 1); mudou = true; break;
+      }
+    }
+  }
+  const mc = nova(W, H).getContext('2d', leitura);
+  formas.forEach((f) => pinta(mc, f));
+  areas = gs.map((g) => {
+    const f = folga(g), x = Math.max(0, Math.floor(g[0] - f)), y = Math.max(0, Math.floor(g[1] - f));
+    const w = Math.min(W, Math.ceil(g[2] + f)) - x, h = Math.min(H, Math.ceil(g[3] + f)) - y;
+    if (w < 4 || h < 4) return null;
+    const d = mc.getImageData(x, y, w, h).data, m = new Uint8Array(w * h);
+    for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+    return { x, y, w, h, m };
+  }).filter(Boolean);
+  return areas;
+}
+const escala = () => Math.max(W, H) / 1280;
+const mascara = (px, a) => cfg.modo === 'area' ? a.m : Limpar.mascaraLetras(px, a.m, a.w, a.h, { cor: cfg.cor, tolerancia: cfg.tolerancia, contorno: Math.max(1, Math.round(cfg.contorno * escala())) });
+
+function limpaRapido(c) {
+  for (const a of calculaAreas()) {
+    const img = c.getImageData(a.x, a.y, a.w, a.h);
+    Limpar.preencherRapido(img.data, mascara(img.data, a), a.w, a.h);
+    c.putImageData(img, a.x, a.y);
+  }
+}
+
+// ---------- Tela ----------
+function mostra() {
+  const x = Math.round(W * $('corte').value / 100);
+  ctx.drawImage(limpo, 0, 0);
+  if (x > 0) { ctx.drawImage(orig, 0, 0, x, H, 0, 0, x, H); if (x < W) { ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, 0, Math.max(2, W / 400), H); } }
+}
+function desenhaMarcas(viva) {
+  mctx.clearRect(0, 0, W, H);
+  const e = W / (marcas.clientWidth || W);
+  for (const f of formas) {
+    if (f === viva) { mctx.fillStyle = mctx.strokeStyle = '#f7b3bd99'; pinta(mctx, f); continue; }
+    const [a, b, c, d] = caixa(f);
+    for (const [cor, o] of [['#1b1630', 0], ['#f7b3bd', 6 * e]]) { mctx.strokeStyle = cor; mctx.lineWidth = 2 * e; mctx.lineCap = 'butt'; mctx.setLineDash([6 * e, 6 * e]); mctx.lineDashOffset = o; mctx.strokeRect(a, b, c - a, d - b); }
+    mctx.setLineDash([]);
+  }
+}
+async function refaz() {
+  const eu = ++vez, c = limpo.getContext('2d', leitura);
+  pronto = null;
+  c.drawImage(orig, 0, 0); limpaRapido(c); mostra();
+  if (video || !formas.length) return;
+  // Foto: mostra a versão rápida na hora e depois troca pela caprichada.
+  const o = orig.getContext('2d', leitura), feitos = [];
+  if (nome !== 'exemplo') diz('Caprichando no fundo…');
+  pronto = (async () => {
+    for (const a of calculaAreas()) {
+      const img = o.getImageData(a.x, a.y, a.w, a.h);
+      if (!await Limpar.preencherTextura(img.data, mascara(img.data, a), a.w, a.h, () => eu !== vez)) return;
+      feitos.push([img, a]);
+    }
+    if (eu !== vez) return;
+    // Recortes vizinhos podem se encostar: cola só os pixels apagados.
+    for (const [img, a] of feitos) {
+      const at = c.getImageData(a.x, a.y, a.w, a.h), m = mascara(o.getImageData(a.x, a.y, a.w, a.h).data, a);
+      for (let i = 0; i < m.length; i++) if (m[i]) for (let q = 0; q < 3; q++) at.data[i * 4 + q] = img.data[i * 4 + q];
+      c.putImageData(at, a.x, a.y);
+    }
+    mostra(); if (nome !== 'exemplo') diz('Pronto. Marque mais alguma coisa ou finalize.');
+  })();
+  pronto.catch(() => diz('Não consegui limpar essa parte. Tente uma marca menor.'));
+}
+let agendado = 0;
+const mudou = () => { areas = null; escondePronto(); guarda(); clearTimeout(agendado); agendado = setTimeout(refaz, 120); desenhaMarcas(); botoes(); };
+
+function tamanho(w, h) {
+  W = w; H = h;
+  for (const c of [tela, marcas]) { c.width = w; c.height = h; }
+  orig = nova(w, h); limpo = nova(w, h);
+  orig.getContext('2d', leitura); limpo.getContext('2d', leitura);
+  formas = []; areas = null;
+}
+
+// ---------- Controles ----------
+const CORES = [['Branco', [255, 255, 255]], ['Amarelo', [255, 225, 40]], ['Preto', [0, 0, 0]]];
+let pegando = false;
+function botoes() {
+  for (const g of ['ferramenta', 'modo']) for (const b of $(g).children) b.setAttribute('aria-pressed', b.dataset.v === cfg[g]);
+  $('blocoPincel').hidden = cfg.ferramenta !== 'pincel';
+  $('blocoLetras').hidden = cfg.modo !== 'letras';
+  $('cores').replaceChildren(...[...CORES, ['Pegar da imagem', null]].map(([n, c]) => {
+    const b = document.createElement('button'), i = document.createElement('span');
+    const fixa = CORES.some(([, k]) => String(k) === String(cfg.cor));
+    b.type = 'button'; i.className = 'bola'; i.style.background = `rgb(${c || (fixa ? [160, 160, 160] : cfg.cor)})`;
+    b.append(i, n); b.setAttribute('aria-pressed', c ? !pegando && String(c) === String(cfg.cor) : pegando || !fixa);
+    b.onclick = () => { if (c) { cfg.cor = c; pegando = false; mudou(); } else { pegando = !pegando; if (pegando) diz('Toque em cima da letra na imagem para pegar a cor.'); botoes(); } };
+    return b;
+  }));
+  $('quadro').classList.toggle('pegar', pegando);
+  $('desfazer').disabled = $('zerar').disabled = !formas.length;
+  $('salvar').textContent = video ? 'Finalizar vídeo' : 'Finalizar foto';
+  $('salvar').disabled = exportando || nome === 'exemplo';
+  $('barraVideo').hidden = !video;
+}
+for (const g of ['ferramenta', 'modo']) $(g).onclick = (e) => { const v = e.target.dataset.v; if (v) { cfg[g] = v; g === 'modo' ? mudou() : (guarda(), botoes()); } };
+for (const g of ['tolerancia', 'contorno', 'grossura']) { $(g).value = cfg[g]; $(g).oninput = () => { cfg[g] = +$(g).value; g === 'grossura' ? guarda() : mudou(); }; }
+$('desfazer').onclick = () => { formas.pop(); mudou(); };
+$('zerar').onclick = () => { formas = []; mudou(); };
+$('corte').oninput = mostra;
+
+let viva = null;
+const ponto = (e) => { const r = marcas.getBoundingClientRect(); return [Math.min(W, Math.max(0, (e.clientX - r.left) * W / r.width)), Math.min(H, Math.max(0, (e.clientY - r.top) * H / r.height))]; };
+marcas.onpointerdown = (e) => {
+  if (exportando || viva) return;
+  const [x, y] = ponto(e);
+  if (pegando) {
+    // Pega o ponto mais "extremo" em volta do toque, porque a letra é fina e o dedo é grosso.
+    const r = Math.max(2, Math.round(3 * escala())), x0 = Math.max(0, Math.round(x) - r), y0 = Math.max(0, Math.round(y) - r);
+    const d = orig.getContext('2d', leitura).getImageData(x0, y0, r * 2 + 1, r * 2 + 1).data, lista = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3]) lista.push([d[i], d[i + 1], d[i + 2]]);
+    const md = [0, 1, 2].map((q) => lista.reduce((s, p) => s + p[q], 0) / lista.length);
+    const dd = (p, k) => p.reduce((s, v, q) => s + (v - k[q]) ** 2, 0);
+    const centro = lista[Math.floor(lista.length / 2)];
+    cfg.cor = dd(centro, md) < 400 ? centro : lista.reduce((a, p) => (dd(p, md) > dd(a, md) ? p : a));
+    pegando = false; diz('Cor escolhida.'); mudou(); return;
+  }
+  if (video && !video.paused) video.pause();
+  marcas.setPointerCapture(e.pointerId); vez++;
+  viva = cfg.ferramenta === 'ret' ? { t: 'ret', x, y, x2: x, y2: y } : { t: 'pincel', r: cfg.grossura * Math.max(W, H) / 250, p: [[x, y]] };
+  formas.push(viva); desenhaMarcas(viva);
+};
+marcas.onpointermove = (e) => {
+  if (!viva) return;
+  const [x, y] = ponto(e);
+  if (viva.t === 'ret') { viva.x2 = x; viva.y2 = y; } else viva.p.push([x, y]);
+  desenhaMarcas(viva);
+};
+marcas.onpointerup = marcas.onpointercancel = (e) => {
+  if (!viva) return;
+  const [a, b, c, d] = caixa(viva);
+  if (e.type === 'pointercancel' || c - a < 4 || d - b < 4) formas.pop();
+  viva = null; mudou();
+};
+
+// ---------- Abrir ----------
+const espera = (alvo, ev) => new Promise((ok, erro) => { alvo.addEventListener(ev, ok, { once: true }); alvo.addEventListener('error', () => erro(new Error('leitura')), { once: true }); });
+function fecha() { if (video) { video.pause(); URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); video = null; } $('tocar').textContent = 'Tocar'; }
+
+async function abre(f) {
+  if (!f || exportando) return;
+  diz('Abrindo…'); vez++; escondePronto();
+  const url = URL.createObjectURL(f), ehVideo = f.type.startsWith('video') || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
+  try {
+    if (ehVideo) {
+      const v = document.createElement('video');
+      v.muted = v.playsInline = true; v.preload = 'auto'; v.src = url;
+      const ok = espera(v, 'loadeddata');
+      v.play().then(() => v.pause()).catch(() => {}); // o iPhone só carrega o quadro depois de um play
+      await ok; v.pause();
+      fecha(); video = v; tamanho(v.videoWidth & ~1, v.videoHeight & ~1);
+      v.muted = false; $('tempo').max = v.duration; $('tempo').value = 0;
+      v.onseeked = () => { if (v.paused) quadroAtual(); };
+      v.onended = v.onpause = () => { $('tocar').textContent = 'Tocar'; };
+      v.onplay = () => { $('tocar').textContent = 'Pausar'; roda(); };
+      v.currentTime = Math.min(0.05, v.duration / 2);
+    } else {
+      const i = new Image(); i.src = url; await i.decode();
+      const k = Math.min(1, 4096 / Math.max(i.naturalWidth, i.naturalHeight));
+      fecha(); tamanho(Math.round(i.naturalWidth * k), Math.round(i.naturalHeight * k));
+      orig.getContext('2d').drawImage(i, 0, 0, W, H); URL.revokeObjectURL(url);
+    }
+    arquivo = f; nome = f.name.replace(/\.[^.]+$/, '') || 'arquivo';
+    $('corte').value = 0; await refaz(); desenhaMarcas(); botoes();
+    diz(ehVideo ? 'Vá até um momento com legenda e arraste por cima dela. A marca vale para o vídeo inteiro.' : 'Arraste por cima do que quer tirar.');
+  } catch { URL.revokeObjectURL(url); diz('Não consegui abrir esse arquivo. Tente uma foto JPG/PNG ou um vídeo MP4/MOV.'); }
+}
+$('arquivo').onchange = (e) => { abre(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); abre(e.dataTransfer.files[0]); });
+
+function quadroAtual() { if (!video) return; orig.getContext('2d').drawImage(video, 0, 0, W, H); refaz(); }
+function roda() { if (!video || video.paused) return; quadroAtual(); $('tempo').value = video.currentTime; requestAnimationFrame(roda); }
+$('tocar').onclick = () => { if (!exportando) video.paused ? video.play() : video.pause(); };
+$('tempo').oninput = () => { video.pause(); video.currentTime = +$('tempo').value; };
+
+// ---------- Salvar ----------
+// Dois passos de propósito: preparar o arquivo demora, e o iPhone só deixa salvar logo depois de um toque.
+let guardado = null, urlPrevia = '';
+const avisa = (t) => {
+  const [antes, resto] = t.split(SITE); $('aviso').textContent = antes;
+  if (resto !== undefined) { const a = document.createElement('a'); a.href = SITE; a.target = '_blank'; a.rel = 'noopener'; a.textContent = SITE; a.style.cssText = 'color:var(--azul);overflow-wrap:anywhere'; $('aviso').append(a, resto); }
+};
+const SITE = 'https://bisturd.github.io/wc-app/borracha/';
+const MANUAL = `Para salvar na galeria, abra no Safari: ${SITE}`;
+function escondePronto() {
+  $('pronto').hidden = true; $('previa').replaceChildren(); avisa('');
+  if (urlPrevia) URL.revokeObjectURL(urlPrevia); urlPrevia = ''; guardado = null;
+}
+function mostraPronto(r) {
+  escondePronto(); guardado = r; urlPrevia = URL.createObjectURL(r.blob);
+  const ehVideo = r.blob.type.startsWith('video'), m = document.createElement(ehVideo ? 'video' : 'img');
+  if (ehVideo) { m.controls = m.playsInline = true; } else m.alt = 'Foto limpa';
+  m.src = urlPrevia; $('previa').append(m); $('pronto').hidden = false;
+  if (r.semSom) avisa('Atenção: o som deste vídeo não pôde ser mantido.');
+  diz('Ficou pronto. Toque em "Salvar no aparelho".');
+  $('pronto').scrollIntoView({ block: 'end' });
+}
+// Pede a permissão de salvar já na abertura; o Claude pode demorar a responder.
+let baixar = null, pedido = null;
+const pede = () => (pedido ||= window.claude?.use ? window.claude.use('downloads').then((d) => { baixar = d; if (!d) pedido = null; return d; }, () => { pedido = null; return null; }) : null);
+pede(); addEventListener('load', pede);
+$('guardar').onclick = async () => {
+  if (!guardado) return;
+  const { blob, nome: arq } = guardado, dentro = window.claude || window.self !== window.top;
+  $('guardar').disabled = true;
+  try {
+    if (dentro) {
+      if (!baixar) {
+        avisa('Pedindo permissão para salvar…');
+        await Promise.race([pede(), new Promise((ok) => setTimeout(ok, 8000))]);
+      }
+      if (!baixar) { avisa('O Claude não liberou o salvar aqui. ' + MANUAL); return; }
+      avisa('Confirme na janela do Claude…');
+      await baixar.save({ filename: arq, data: blob });
+      avisa('Enviado para salvar. Se abriu o menu do iPhone, escolha "Salvar Imagem" ou "Salvar Vídeo".');
+      return;
+    }
+    const f = new File([blob], arq, { type: blob.type });
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) {
+      avisa('No menu que abriu, escolha "Salvar Vídeo" ou "Salvar Imagem".');
+      try { await navigator.share({ files: [f] }); avisa('Pronto. Se escolheu salvar, já está na galeria.'); return; }
+      catch (e) { if (e.name === 'AbortError') throw e; } // sem o menu, segue para o download comum
+    }
+    const a = document.createElement('a'); a.href = urlPrevia; a.download = arq; a.click(); avisa('Salvo na pasta de downloads (no iPhone, app Arquivos).');
+  } catch (e) {
+    const cod = typeof e?.code === 'string' ? e.code : e?.name || 'erro';
+    avisa(cod === 'declined' || cod === 'AbortError' ? 'O salvar foi cancelado. Toque de novo quando quiser.'
+      : cod === 'rate_limited' ? 'Já tem um pedido de salvar aberto. Espere um pouco e toque de novo.'
+      : `Não deu para salvar por aqui (${cod}). ` + MANUAL);
+  } finally { $('guardar').disabled = false; }
+};
+const carrega = (src) => new Promise((ok, erro) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => erro(new Error('biblioteca')); document.head.append(s); });
+
+let conversao = null, cancelou = false;
+async function exportaVideo() {
+  if (!('VideoEncoder' in window)) { diz('Este navegador não sabe gravar vídeo. Atualize o iPhone (iOS 16.4 ou mais novo) ou use o Chrome no computador.'); return null; }
+  if (!window.Mediabunny) await carrega('https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.cjs');
+  const M = window.Mediabunny, c = nova(W, H), k = c.getContext('2d', leitura);
+  const saida = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  conversao = await M.Conversion.init({
+    input: new M.Input({ source: new M.BlobSource(arquivo), formats: M.ALL_FORMATS }), output: saida,
+    video: {
+      forceTranscode: true, allowTransformationMetadata: false, quality: M.QUALITY_VERY_HIGH, processedWidth: W, processedHeight: H,
+      process: (q) => { q.draw(k, 0, 0, W, H); limpaRapido(k); return c; },
+    },
+  });
+  if (!conversao.isValid || !conversao.utilizedTracks.some((t) => t.type === 'video')) throw new Error('formato');
+  const semSom = conversao.discardedTracks.some((d) => d.track.type === 'audio');
+  const ini = Date.now();
+  conversao.onProgress = (p) => {
+    $('prog').value = p; const s = (Date.now() - ini) / 1000;
+    diz(`Limpando o vídeo: ${Math.round(p * 100)}%` + (p > 0.05 && s > 3 ? `, faltam uns ${Math.ceil(s / p - s)} s.` : '.') + ' Deixe esta tela aberta.');
+  };
+  if (cancelou) return null;
+  await conversao.execute();
+  return { blob: new Blob([saida.target.buffer], { type: 'video/mp4' }), semSom };
+}
+$('cancelar').onclick = () => { cancelou = true; conversao?.cancel(); };
+$('salvar').onclick = async () => {
+  if (!formas.length) { diz('Marque primeiro o que quer tirar.'); return; }
+  clearTimeout(agendado); areas = null;
+  exportando = true; cancelou = false; botoes();
+  const trava = [...document.querySelectorAll('aside fieldset,#blocoLetras,#barraVideo,header')]; trava.forEach((e) => { e.inert = true; });
+  let r = null;
+  try {
+    if (video) {
+      video.pause(); $('andamento').hidden = false; $('prog').value = 0; diz('Preparando o vídeo…');
+      r = await exportaVideo(); if (r) r.nome = nome + '-limpo.mp4';
+      else if (cancelou) diz('Cancelado.');
+    } else {
+      refaz(); await pronto;
+      const png = arquivo.type === 'image/png';
+      r = { blob: await new Promise((ok) => limpo.toBlob(ok, png ? 'image/png' : 'image/jpeg', 0.95)), nome: nome + (png ? '-limpo.png' : '-limpo.jpg') };
+    }
+  } catch (e) {
+    r = null;
+    diz(cancelou ? 'Cancelado.' : e.message === 'biblioteca' ? 'Faltou internet para carregar o gravador de vídeo. Tente de novo.' : 'Não consegui gravar esse vídeo neste navegador. Tente no Chrome do computador ou com um vídeo mais curto.');
+  } finally {
+    exportando = false; conversao = null; $('andamento').hidden = true; trava.forEach((e) => { e.inert = false; }); botoes();
+  }
+  if (r) mostraPronto(r);
+};
+
+// ---------- Exemplo desenhado ----------
+{
+  tamanho(1080, 1080);
+  const c = orig.getContext('2d'), g = c.createLinearGradient(0, 0, 0, 640);
+  g.addColorStop(0, '#3b6fd1'); g.addColorStop(1, '#ffc9a3'); c.fillStyle = g; c.fillRect(0, 0, W, 640);
+  c.fillStyle = '#ffe08a'; c.beginPath(); c.arc(760, 470, 95, 0, 7); c.fill();
+  const mar = c.createLinearGradient(0, 640, 0, 1080); mar.addColorStop(0, '#2f8f9d'); mar.addColorStop(1, '#0d4358'); c.fillStyle = mar; c.fillRect(0, 640, W, 440);
+  for (let y = 655, s = 7; y < 1080; y += 11) for (let x = -40; x < W;) { s = (s * 73 + 41) % 997; const l = 30 + s % 120; c.fillStyle = s % 3 ? '#ffffff1c' : '#06283a30'; c.beginPath(); c.ellipse(x + l / 2, y + s % 7, l / 2, 3 + (y - 640) / 140, 0, 0, 7); c.fill(); x += l + s % 60; }
+  c.fillStyle = '#7a4a4f'; c.beginPath(); c.moveTo(0, 640); c.lineTo(0, 430); c.quadraticCurveTo(120, 350, 230, 470); c.quadraticCurveTo(330, 540, 460, 640); c.fill();
+  c.fillStyle = '#5c343d'; c.beginPath(); c.moveTo(0, 640); c.lineTo(0, 520); c.quadraticCurveTo(110, 500, 260, 640); c.fill();
+  c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 10; c.strokeStyle = '#111'; c.fillStyle = '#fff'; c.font = '800 74px Arial, sans-serif';
+  for (const [t, y] of [['legenda de exemplo', 830], ['para apagar', 920]]) { c.strokeText(t, 540, y); c.fillText(t, 540, y); }
+  c.font = '700 40px Arial, sans-serif'; c.lineWidth = 6; c.strokeText('@marca', 540, 130); c.fillText('@marca', 540, 130);
+  formas = [{ t: 'ret', x: 130, y: 745, x2: 950, y2: 960 }, { t: 'ret', x: 430, y: 80, x2: 650, y2: 155 }];
+  refaz();
+  desenhaMarcas(); botoes();
+  addEventListener('resize', () => desenhaMarcas());
+}
+}
+</script>
+</body>
+</html>
