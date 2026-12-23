@@ -67,7 +67,7 @@ small{font-size:14px;opacity:.85}
     <p id="recado" role="status">Este é um exemplo. Abra um vídeo: eu acho a legenda, espelho e devolvo com ela certa.</p>
     <fieldset id="blocoTarefa" hidden><legend>O que fazer com o vídeo</legend>
       <div class="seg" id="tarefa"><button type="button" data-v="espelhar">Espelhar com a legenda certa</button><button type="button" data-v="apagar">Só apagar a legenda</button></div>
-      <button type="button" id="achar" style="margin-top:8px;width:100%">Procurar a legenda de novo</button>
+      <div class="seg" style="margin-top:8px"><button type="button" id="achar">Procurar de novo</button><button type="button" id="mao">Marcar à mão</button></div>
     </fieldset>
     <details id="ajustes" open><summary>Marcar à mão e ajustes</summary>
     <fieldset><legend>Marcar com</legend>
@@ -100,8 +100,9 @@ small{font-size:14px;opacity:.85}
     <small>O arquivo não sai do seu aparelho. Use em conteúdo seu ou que você tem permissão para editar.</small>
   </aside>
 </main>
-<script src="limpar.js?v=4"></script>
-<script src="video.js?v=4"></script>
+<script src="limpar.js?v=5"></script>
+<script src="video.js?v=5"></script>
+<script src="legenda.js?v=5"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
@@ -180,6 +181,7 @@ function mostra() {
 function desenhaMarcas(viva) {
   mctx.clearRect(0, 0, W, H);
   const e = W / (marcas.clientWidth || W);
+  for (const f of plano || []) { mctx.strokeStyle = '#f7b3bd'; mctx.lineWidth = 2 * e; const t = video ? video.currentTime : 0; if (t >= f.t0 - 0.05 && t <= f.t1 + 0.05) mctx.strokeRect((espelha() ? f.xe : f.x) + f.m.esq - f.folga / 2, f.y, f.m.dir - f.m.esq + f.folga, f.h); }
   for (const f of formas) {
     if (f === viva) { mctx.fillStyle = mctx.strokeStyle = '#f7b3bd99'; pinta(mctx, f); continue; }
     const [a, b, c, d] = caixa(f);
@@ -191,8 +193,8 @@ async function refaz() {
   const eu = ++vez, c = limpo.getContext('2d', leitura);
   pronto = null;
   c.drawImage(orig, 0, 0); if (!espelha()) limpaRapido(c); else if (!formas.length) vira(c, orig); mostra();
-  if (!formas.length || exportando) return;
-  if (video) { if (capricha() && video.paused) previaCaprichada(eu, c); return; }
+  if (!(formas.length || plano) || exportando) return;
+  if (video) { if ((plano || capricha()) && video.paused) previaCaprichada(eu, c); return; }
   // Foto: mostra a versão rápida na hora e depois troca pela caprichada.
   const o = orig.getContext('2d', leitura), feitos = [];
   if (nome !== 'exemplo') diz('Caprichando no fundo…');
@@ -223,7 +225,7 @@ function tamanho(w, h) {
   for (const c of [tela, marcas]) { c.width = w; c.height = h; }
   orig = nova(w, h); limpo = nova(w, h);
   orig.getContext('2d', leitura); limpo.getContext('2d', leitura);
-  formas = []; areas = null;
+  formas = []; areas = null; tiraPlano();
 }
 
 // ---------- Controles ----------
@@ -243,6 +245,7 @@ function botoes() {
     return b;
   }));
   $('quadro').classList.toggle('pegar', pegando);
+  $('ajustes').hidden = !!plano; $('mao').hidden = !plano;
   $('desfazer').disabled = $('zerar').disabled = !formas.length;
   $('salvar').textContent = video ? 'Finalizar vídeo' : 'Finalizar foto';
   $('salvar').disabled = exportando || nome === 'exemplo';
@@ -250,6 +253,7 @@ function botoes() {
 }
 const espelha = () => !!video && cfg.tarefa === 'espelhar';
 const capricha = () => espelha() || cfg.jeito === 'capricho';
+$('mao').onclick = () => { if (exportando) return; procura++; tiraPlano(); $('ajustes').open = true; mudou(); diz('Arraste por cima da legenda. A marca vale para o vídeo inteiro.'); };
 $('achar').onclick = () => { if (video && !exportando) { video.pause(); achaLegenda(); } };
 for (const g of ['ferramenta', 'modo', 'jeito', 'tarefa']) $(g).onclick = (e) => { const v = e.target.dataset.v; if (v) { cfg[g] = v; g !== 'ferramenta' ? mudou() : (guarda(), botoes()); } };
 for (const g of ['tolerancia', 'contorno', 'grossura']) { $(g).value = cfg[g]; $(g).oninput = () => { cfg[g] = +$(g).value; g === 'grossura' ? guarda() : mudou(); }; }
@@ -273,6 +277,7 @@ marcas.onpointerdown = (e) => {
     cfg.cor = dd(centro, md) < 400 ? centro : lista.reduce((a, p) => (dd(p, md) > dd(a, md) ? p : a));
     pegando = false; diz('Cor escolhida.'); mudou(); return;
   }
+  if (plano) { diz('A legenda já foi achada. Para marcar à mão, toque em "Marcar à mão".'); return; }
   if (video && !video.paused) video.pause();
   marcas.setPointerCapture(e.pointerId); vez++; procura++;
   viva = cfg.ferramenta === 'ret' ? { t: 'ret', x, y, x2: x, y2: y } : { t: 'pincel', r: cfg.grossura * Math.max(W, H) / 250, p: [[x, y]] };
@@ -317,7 +322,7 @@ async function abre(f) {
       v.muted = false; $('tempo').max = v.duration || 1; $('tempo').value = 0;
       v.onseeked = () => { if (v.paused) quadroAtual(); };
       v.onended = v.onpause = () => { $('tocar').textContent = 'Tocar'; if (video === v && !v.seeking) quadroAtual(); };
-      v.onplay = () => { $('tocar').textContent = 'Pausar'; if (formas.length && capricha()) diz(espelha() ? 'Tocando o original. Pause para ver como vai ficar.' : 'Tocando, aparece só a versão rápida. Pause para ver a caprichada.'); roda(); };
+      v.onplay = () => { $('tocar').textContent = 'Pausar'; if ((formas.length || plano) && capricha()) diz(espelha() ? 'Tocando o original. Pause para ver como vai ficar.' : 'Tocando, aparece só a versão rápida. Pause para ver a caprichada.'); roda(); };
       v.currentTime = Math.min(0.05, (v.duration || 1) / 2);
     } else {
       const i = new Image(); i.src = url; await i.decode();
@@ -342,7 +347,7 @@ async function pegaQuadro() {
 }
 async function quadroAtual() { if (!video) return; if (video.readyState >= 2) orig.getContext('2d').drawImage(video, 0, 0, W, H); else await pegaQuadro().catch(() => {}); refaz(); }
 function roda() { if (!video || video.paused) return; quadroAtual(); $('tempo').value = video.currentTime; requestAnimationFrame(roda); }
-$('tocar').onclick = () => { if (!exportando) video.paused ? video.play() : video.pause(); };
+$('tocar').onclick = () => { if (!exportando) video.paused ? video.play()?.catch(() => {}) : video.pause(); };
 $('tempo').oninput = () => { video.pause(); video.currentTime = +$('tempo').value; if (video.readyState < 1) quadroAtual(); };
 
 // ---------- Salvar ----------
@@ -418,7 +423,7 @@ async function abreLeitor(arq = arquivo) {
 }
 function criaCapricho(sink, inicio, fim) {
   const s = Math.min(1, 720 / Math.min(W, H)); // trabalha em 720p: mais rápido, e só a parte apagada é ampliada
-  const grupos = calculaAreas().map((a) => {
+  const grupos = plano ? gruposDoPlano(s) : calculaAreas().map((a) => {
     const w = Math.max(48, Math.round(a.w * s)), h = Math.max(48, Math.round(a.h * s)), m = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = a.m[Math.min(a.h - 1, Math.floor((y + 0.5) * a.h / h)) * a.w + Math.min(a.w - 1, Math.floor((x + 0.5) * a.w / w))];
     const k = nova(w, h).getContext('2d', leitura);
@@ -441,7 +446,9 @@ function criaCapricho(sink, inicio, fim) {
     // Com `letras` (outro canvas), separa também a legenda original, com fundo transparente.
     async limpa(t, fonte, c, letras) {
       let achou = false;
+      if (plano) { if (letras) escreve(t, fonte, letras); letras = null; }
       for (const g of grupos) {
+        if (g.ativa && !g.ativa(t)) { g.motor.antes = null; continue; }
         const img = recorta(g, (k) => k.drawImage(fonte, 0, 0, W, H)); if (!g.motor.chaves.length) continue;
         const antes = letras && img.data.slice(); await g.motor.limpa(t, img.data);
         if (letras) {
@@ -460,45 +467,93 @@ function criaCapricho(sink, inicio, fim) {
     fecha() { leitor.return?.(); for (const g of grupos) { solta(g.k.canvas); solta(g.l); g.motor.chaves = []; g.motor.antes = null; } },
   };
 }
-// Acha a legenda sozinho: olha o quadro inteiro, pequeno, em três momentos do vídeo, e marca os blocos de letras.
-let procura = 0;
+// Acha as frases da legenda no vídeo inteiro (legenda.js), tira o molde das letras e guarda em `plano`.
+let procura = 0, plano = null;
+const FOLGA_T = 0.17; // segundos a mais no começo e no fim, para pegar legenda que aparece ou some aos poucos
+const tiraPlano = () => { if (plano) for (const f of plano) solta(f.folha); plano = null; };
 async function achaLegenda() {
   const eu = ++procura, meu = arquivo, velha = () => eu !== procura || meu !== arquivo || exportando;
-  clearTimeout(agendado); formas = []; areas = null; escondePronto(); mctx.clearRect(0, 0, W, H); botoes();
+  clearTimeout(agendado); vez++; formas = []; areas = null; tiraPlano(); escondePronto(); mctx.clearRect(0, 0, W, H); botoes();
   try {
     diz('Procurando a legenda…');
-    const sink = await leitorDoArquivo(), s = 360 / Math.min(W, H), w = Math.round(W * s), h = Math.round(H * s), tudo = new Uint8Array(w * h).fill(1);
-    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 6, k = nova(w, h).getContext('2d', leitura);
-    for (const cor of [[255, 255, 255], [255, 225, 40]]) {
-      const soma = new Uint8Array(w * h);
-      for (const parte of dur < 3 ? [0.5] : [0.15, 0.5, 0.85]) {
-        const meio = dur * parte, motor = new LimparVideo.Tempo(w, h, tudo, { modo: 'letras', cor, tolerancia: 47, contorno: 4, largura: 360 });
-        let prox = -1; const it = sink.samples(Math.max(0, meio - 1.3), meio + 1.3);
-        for await (const q of it) { if (q.timestamp >= prox) { q.draw(k, 0, 0, w, h); motor.novaChave(q.timestamp, k.getImageData(0, 0, w, h).data); prox = q.timestamp + LimparVideo.PASSO; } q.close(); if (velha()) break; }
-        if (velha()) return;
-        await new Promise((ok) => setTimeout(ok));
-        // Três instantes da janela, para pegar também legenda que troca rápido.
-        const n = motor.chaves.length; for (const i of new Set([n >> 2, n >> 1, (n * 3) >> 2])) if (motor.chaves[i]) { motor.letras(motor.chaves[i]); motor.certeza.forEach((x, j) => { if (x) soma[j] = 1; }); }
-        await new Promise((ok) => setTimeout(ok)); if (velha()) return;
+    const sink = await leitorDoArquivo(), s = 540 / Math.min(W, H), w = Math.round(W * s), h = Math.round(H * s), k = nova(w, h).getContext('2d', leitura);
+    const cores = [['branco'], ['amarelo'], ['branco', true]].map((c) => new Legenda.Rastreio(w, h, ...c)), dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    let prox = -1, t0 = null, n = 0;
+    for await (const q of sink.samples()) {
+      t0 ??= q.timestamp; const t = q.timestamp - t0;
+      if (t >= prox - 0.004) {
+        q.draw(k, 0, 0, w, h); const px = k.getImageData(0, 0, w, h).data; for (const c of cores) c.adiciona(t, px); prox = t + Legenda.PASSO;
+        if (++n % 5 === 0) { if (dur) diz(`Procurando a legenda… ${Math.min(99, Math.round(t / dur * 100))}%`); await new Promise((ok) => setTimeout(ok)); }
       }
-      const caixas = blocosDeLetra(soma, w, h);
-      if (!caixas.length) continue;
-      cfg.cor = cor; cfg.modo = 'letras';
-      const f = 14; // folga
-      formas = caixas.map(([a, b, c, d]) => ({ t: 'ret', x: Math.max(0, (a - f) / s), y: Math.max(0, (b - f) / s), x2: Math.min(W, (c + f) / s), y2: Math.min(H, (d + f) / s) }));
-      solta(k.canvas); mudou(); return;
+      q.close(); if (velha()) return;
     }
-    solta(k.canvas); $('ajustes').open = true; refaz(); botoes();
-    diz('Não achei a legenda sozinho. Arraste por cima dela, ou finalize assim para só espelhar.');
-  } catch (e) { if (!velha()) { $('ajustes').open = true; diz(`Não consegui procurar sozinho (${e?.message || e?.name}). Arraste por cima da legenda.`); } }
+    solta(k.canvas);
+    const [br, am, ref] = cores.map((c) => c.termina()), frases = Legenda.escolhe([...br, ...am], ref);
+    if (!frases.length) { $('ajustes').open = true; refaz(); botoes(); diz('Não achei legenda neste vídeo. Finalize assim para só espelhar, ou toque em "Marcar à mão".'); return; }
+    diz('Copiando o desenho das letras…');
+    const pronto = await tiraMoldes(sink, t0 || 0, frases, s, velha); if (!pronto || velha()) return;
+    if (!pronto.length) { refaz(); botoes(); diz('Achei algo parecido com legenda, mas não consegui copiar as letras. Toque em "Marcar à mão".'); return; }
+    plano = pronto; plano.t0 = t0 || 0;
+    // Mostra um momento que tenha legenda, para ela já ver o resultado.
+    const agora = video.currentTime; if (!plano.some((f) => agora > f.t0 + 0.05 && agora < f.t1)) { const f = plano[0]; $('tempo').value = (f.t0 + f.t1) / 2; video.currentTime = (f.t0 + f.t1) / 2; }
+    refaz(); desenhaMarcas(); botoes();
+  } catch (e) { if (!velha()) { $('ajustes').open = true; diz(`Não consegui procurar sozinho (${e?.message || e?.name}). Toque em "Marcar à mão".`); } }
 }
-// Junta letras vizinhas em linhas. Só vale como legenda se tiver várias letras lado a lado.
-function blocosDeLetra(m, w, h) {
-  const comps = (g) => { const v = new Uint8Array(g.length), r = []; for (let i = 0; i < g.length; i++) if (g[i] && !v[i]) { const f = [i]; v[i] = 1; let b = [w, h, 0, 0]; for (let a = 0; a < f.length; a++) { const p = f[a], x = p % w, y = (p / w) | 0; b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; for (const j of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (j >= 0 && j < g.length && g[j] && !v[j]) { v[j] = 1; f.push(j); } } r.push({ b, n: f.length }); } return r; };
-  const letras = comps(m).filter(({ b, n }) => n >= 10 && b[3] - b[1] >= 5 && b[3] - b[1] < h * 0.12);
-  const g = new Uint8Array(w * h); for (const { b } of letras) for (let y = b[1]; y <= b[3]; y++) for (let x = Math.max(0, b[0] - 7); x <= Math.min(w - 1, b[2] + 7); x++) g[y * w + x] = 1;
-  return comps(g).map(({ b }) => ({ b, l: letras.filter((k) => k.b[0] >= b[0] && k.b[2] <= b[2] && k.b[1] >= b[1] && k.b[3] <= b[3]) }))
-    .filter(({ b, l }) => l.length >= 4 && b[2] - b[0] > 2.2 * (b[3] - b[1])).map(({ b }) => b);
+async function tiraMoldes(sink, t0, frases, s, velha) {
+  const pedidos = [];
+  for (const f of frases) {
+    f.alt /= s; f.folga = Math.ceil(f.alt * 0.75);
+    const lado = W; // a faixa inteira: letras das pontas podem ter escapado do rastreio
+     f.x = Math.max(0, Math.floor(f.x0 / s) - lado); f.y = Math.max(0, Math.floor(f.y0 / s) - f.folga);
+    f.w = Math.min(W, Math.ceil((f.x1 + 1) / s) + lado) - f.x; f.dentro = [f.x0 / s - f.x, (f.x1 + 1) / s - f.x]; f.h = Math.min(H, Math.ceil((f.y1 + 1) / s) + f.folga) - f.y; f.am = [];
+    const n = Math.max(3, Math.min(14, Math.round((f.t1 - f.t0) / 0.07))), mg = Math.min(0.12, (f.t1 - f.t0) * 0.2), a = f.t0 + mg, b = Math.max(a + 0.01, f.t1 - mg);
+    f.falta = n; for (let i = 0; i < n; i++) pedidos.push([a + (b - a) * i / (n - 1), f]);
+  }
+  pedidos.sort((a, b) => a[0] - b[0]);
+  const k = nova(W, H).getContext('2d', leitura); let i = 0;
+  for await (const q of sink.samplesAtTimestamps(pedidos.map((p) => p[0] + t0))) {
+    const f = pedidos[i++][1];
+    if (q) { q.draw(k, 0, 0, W, H); f.am.push(k.getImageData(f.x, f.y, f.w, f.h).data); q.close(); }
+    if (--f.falta === 0) { if (f.am.length) { f.m = Legenda.molde(f.am, f.w, f.h, f.alt, f.folga, f.dentro); f.sombra = Legenda.medeSombra(f.m, f.w, f.h, f.alt); } f.am = null; await new Promise((ok) => setTimeout(ok)); }
+    if (velha()) { solta(k.canvas); return null; }
+  }
+  solta(k.canvas);
+  const boas = frases.filter((f) => f.m && f.m.nl > f.alt * f.alt * 0.25);
+  for (const f of boas) { // contorno igual para frases do mesmo estilo
+    const irmas = boas.filter((g) => Math.abs(g.alt - f.alt) < f.alt * 0.3 && Math.abs(g.m.cor[2] - f.m.cor[2]) < 25);
+    f.som = Legenda.juntaSombras(irmas.map((g) => g.sombra), f.alt);
+  }
+  for (const f of boas) {
+    f.folha = nova(f.w, f.h); f.folha.getContext('2d').putImageData(new ImageData(Legenda.desenha(f.m, f.w, f.h, f.som, f.alt), f.w, f.h), 0, 0);
+    f.raio = Math.max(3, Legenda.alcance(f.som)) + 2; f.xe = W - 1 - f.x - f.m.esq - f.m.dir; // no vídeo espelhado, cai em cima do lugar apagado
+  }
+  return boas.sort((a, b) => a.t0 - b.t0);
+}
+// Escreve em `letras` as frases do instante t, já no lugar certo do vídeo espelhado.
+function escreve(t, fonte, letras) {
+  const o = fonte.getContext('2d', leitura), vivas = [];
+  for (const f of plano) {
+    if (t < f.t0 - FOLGA_T || t > f.t1 + FOLGA_T) continue;
+    let p = 1; if (t < f.t0 + 0.02 || t > f.t1 - 0.02) { p = Legenda.presenca(f.m, f.w, f.h, o.getImageData(f.x, f.y, f.w, f.h).data); p = p < 0.25 ? 0 : p > 0.8 ? 1 : p; }
+    if (p) vivas.push({ f, p });
+  }
+  for (const v of vivas) if (!vivas.some((u) => u !== v && u.p > v.p && u.f.x < v.f.x + v.f.w && v.f.x < u.f.x + u.f.w && u.f.y + u.f.folga < v.f.y + v.f.h - v.f.folga && v.f.y + v.f.folga < u.f.y + u.f.h - u.f.folga)) { letras.globalAlpha = v.p; letras.drawImage(v.f.folha, v.f.xe, v.f.y); }
+  letras.globalAlpha = 1;
+}
+// Uma área de limpeza por faixa da tela, com o que apagar em cada instante.
+function gruposDoPlano(s) {
+  let gs = plano.map((f) => ({ b: [f.x, f.y, f.x + f.w, f.y + f.h], fs: [f] })), mudou = true;
+  while (mudou) { mudou = false; for (let i = 0; i < gs.length && !mudou; i++) for (let j = i + 1; j < gs.length; j++) { const a = gs[i].b, b = gs[j].b; if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) { gs[i] = { b: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], fs: [...gs[i].fs, ...gs[j].fs] }; gs.splice(j, 1); mudou = true; break; } } }
+  return gs.map(({ b, fs }) => {
+    const F = Math.round(56 / s), x = Math.max(0, b[0] - F), y = Math.max(0, b[1] - F), a = { x, y, w: Math.min(W, b[2] + F) - x, h: Math.min(H, b[3] + F) - y };
+    const w = Math.max(48, Math.round(a.w * s)), h = Math.max(48, Math.round(a.h * s)), k = nova(w, h).getContext('2d', leitura), sx = w / a.w, sy = h / a.h;
+    for (const f of fs) { // máscara da frase na escala de trabalho
+      const g = Limpar.dilatar(f.m.letra, f.w, f.h, f.raio), pts = new Set(); for (let i = 0; i < g.length; i++) if (g[i]) pts.add(Math.min(h - 1, Math.floor((f.y - y + ((i / f.w) | 0) + 0.5) * sy)) * w + Math.min(w - 1, Math.floor((f.x - x + i % f.w + 0.5) * sx)));
+      f.pts = [...pts];
+    }
+    const mascaraEm = (t) => { const m = new Uint8Array(w * h); for (const f of fs) if (t >= f.t0 - FOLGA_T && t <= f.t1 + FOLGA_T) for (const i of f.pts) m[i] = 1; return m; };
+    return { a, w, h, k, ativa: (t) => fs.some((f) => t >= f.t0 - FOLGA_T && t <= f.t1 + FOLGA_T), motor: new LimparVideo.Tempo(w, h, new Uint8Array(w * h), { modo: 'mascara', mascaraEm, contorno: 7, largura: 720 }) };
+  });
 }
 let leitorPrevia = null;
 async function previaCaprichada(eu, c) {
@@ -515,8 +570,8 @@ async function previaCaprichada(eu, c) {
     const esp = espelha(), l = esp ? nova(W, H) : null;
     const achou = await cap.limpa(t, orig, k, l?.getContext('2d')); if (velha()) { solta(l); return; }
     if (esp) { vira(c, f); c.drawImage(l, 0, 0); solta(l); } else c.drawImage(f, 0, 0);
-    mostra();
-    diz(achou ? 'É assim que vai ficar. Confira em outros pontos do vídeo e toque em Finalizar.' : 'Não achei legenda dessa cor na marca. Confira a cor da letra ou use "Área toda".');
+    mostra(); desenhaMarcas();
+    diz(achou ? 'É assim que vai ficar. Confira em outros pontos do vídeo e toque em Finalizar.' : plano ? 'Neste momento do vídeo não tem legenda. Pode finalizar.' : 'Não achei legenda dessa cor na marca. Confira a cor da letra ou use "Área toda".');
   } catch { if (!velha()) diz('Não consegui mostrar a prévia caprichada, mas você pode finalizar.'); }
   finally { cap?.fecha(); }
 }
@@ -526,7 +581,7 @@ let conversao = null, cancelou = false;
 async function exportaVideo() {
   if (!('VideoEncoder' in window)) { diz('Este navegador não sabe gravar vídeo. Atualize o iPhone (iOS 16.4 ou mais novo) ou use o Chrome no computador.'); return null; }
   if (!window.Mediabunny) await carrega('mediabunny.js');
-  const esp = espelha(), cap = capricha() && formas.length ? criaCapricho(await abreLeitor()) : null; let t0 = null;
+  const esp = espelha(), cap = plano || (capricha() && formas.length) ? criaCapricho(await abreLeitor()) : null; let t0 = null;
   const M = window.Mediabunny, c = nova(W, H), k = c.getContext('2d', leitura);
   const c2 = esp ? nova(W, H) : null, k2 = c2?.getContext('2d'), l = esp ? nova(W, H) : null, kl = l?.getContext('2d');
   const saida = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
@@ -557,7 +612,7 @@ async function exportaVideo() {
 }
 $('cancelar').onclick = () => { cancelou = true; conversao?.cancel(); };
 $('salvar').onclick = async () => {
-  if (!formas.length && !espelha()) { diz('Marque primeiro o que quer tirar.'); return; }
+  if (!formas.length && !plano && !espelha()) { diz('Marque primeiro o que quer tirar.'); return; }
   clearTimeout(agendado); areas = null;
   exportando = true; cancelou = false; botoes();
   const trava = [...document.querySelectorAll('aside fieldset,#blocoLetras,#barraVideo,header')]; trava.forEach((e) => { e.inert = true; });

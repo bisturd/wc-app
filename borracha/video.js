@@ -26,6 +26,7 @@
     }
     // Movimento entre dois instantes vizinhos, ignorando o que tem a cor da letra e não saiu do lugar.
     passoEntre(a, b, raio) {
+      if (this.cfg.mascaraEm) return this.movimento(a.q, a.qm, b.q, b.qm, null, raio);
       const m = new Uint8Array(a.cand.length); for (let i = 0; i < m.length; i++) m[i] = a.cand[i] & b.cand[i];
       const qm = this.reduzMascara(dilatar(m, this.w, this.h, this.cfg.contorno));
       return this.movimento(a.q, qm, b.q, qm, null, raio);
@@ -150,7 +151,22 @@
     }
 
     // ---------- Quadros-chave ----------
-    novaChave(t, px) { this.chaves.push({ t, px, cand: this.cfg.modo === 'area' ? this.area : this.parecidos(px), m: null, q: this.reduz(px), qm: null, mov: null, refeito: null }); }
+    // cfg.mascaraEm(t): o que apagar em cada instante já vem pronto (frases achadas em legenda.js).
+    novaChave(t, px) {
+      if (this.cfg.mascaraEm) {
+        const m = this.cfg.mascaraEm(t), k = { t, px, cand: m, m, q: this.reduz(px), qm: this.reduzMascara(m), mov: null, cena: 0 }, u = this.chaves[this.chaves.length - 1];
+        if (u) k.cena = u.cena + (this.diferenca(u, k) > 24 ? 1 : 0); // corte de cena: não mistura quadros dos dois lados
+        this.chaves.push(k); return;
+      }
+      this.chaves.push({ t, px, cand: this.cfg.modo === 'area' ? this.area : this.parecidos(px), m: null, q: this.reduz(px), qm: null, mov: null, refeito: null }); }
+    diferenca(a, b) {
+      const { qw, qh } = this, B = 6; let s = 0, n = 0;
+      for (let y = 0; y + B <= qh; y += B) for (let x = 0; x + B <= qw; x += B) {
+        const e = [0, 0, 0]; let c = 0; for (let v = 0; v < B; v++) for (let u = 0; u < B; u++) { const i = (y + v) * qw + x + u; if (a.qm[i] || b.qm[i]) continue; c++; for (let z = 0; z < 3; z++) e[z] += a.q[i * 3 + z] - b.q[i * 3 + z]; }
+        if (c > 8) { s += (Math.abs(e[0]) + Math.abs(e[1]) + Math.abs(e[2])) / 3 / c; n++; }
+      }
+      return n ? s / n : 0;
+    }
     esquece(t) { while (this.chaves.length && this.chaves[0].t < t - ALCANCE) this.chaves.shift(); }
     reduz(px) {
       const { w, qw, qh } = this, o = new Float32Array(qw * qh * 3);
@@ -259,16 +275,22 @@
 
     // px: recorte RGBA do instante t (é alterado). As chaves de t-ALCANCE até t+ALCANCE já devem estar aqui.
     async limpa(t, px) {
-      const { w, h, gx, gy, chaves } = this, n = w * h, orig = px.slice();
-      const q = this.reduz(px), cand = this.cfg.modo === 'area' ? this.area : this.parecidos(px);
-      for (const k of chaves) this.prepara(k);
-      const letras = this.letras({ t, cand }), m = this.buraco(letras).slice();
-      // Entrada e saída de legenda: soma o que os quadros-chave vizinhos já reconheceram.
-      const a = chaves.filter((k) => k.t <= t).pop(), b = chaves.find((k) => k.t > t);
-      for (const k of [a, b]) if (k) { for (let i = 0; i < n; i++) if (k.m[i]) m[i] = 1; }
+      const { w, h, gx, gy } = this, n = w * h, orig = px.slice(), q = this.reduz(px); let { chaves } = this, m;
+      if (this.cfg.mascaraEm) {
+        m = this.cfg.mascaraEm(t); const eu = { q, qm: this.reduzMascara(m) };
+        const perto = [...chaves].sort((x, y) => Math.abs(x.t - t) - Math.abs(y.t - t)).slice(0, 2).sort((x, y) => this.diferenca(eu, x) - this.diferenca(eu, y))[0];
+        if (perto) { chaves = chaves.filter((k) => k.cena === perto.cena); if (this.antes && this.diferenca(eu, this.antes) > 24) this.antes = null; }
+      } else {
+        const cand = this.cfg.modo === 'area' ? this.area : this.parecidos(px);
+        for (const k of chaves) this.prepara(k);
+        const letras = this.letras({ t, cand }); m = this.buraco(letras).slice(); this.letra = letras;
+        // Entrada e saída de legenda: soma o que os quadros-chave vizinhos já reconheceram.
+        const a = chaves.filter((k) => k.t <= t).pop(), b = chaves.find((k) => k.t > t);
+        for (const k of [a, b]) if (k) { for (let i = 0; i < n; i++) if (k.m[i]) m[i] = 1; }
+      }
       const furos = []; for (let i = 0; i < n; i++) if (m[i]) furos.push(i);
-      this.letra = letras; this.mascara = m;
-      if (!furos.length) { this.antes = null; return; }
+      this.mascara = m;
+      if (!furos.length || !chaves.length) { this.antes = null; return; }
 
       const qm = this.reduzMascara(m), P = GRADE * Q;
       const anel = dilatar(m, w, h, 10), usa = new Uint8Array(gx * gy);
