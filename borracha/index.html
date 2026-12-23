@@ -72,6 +72,10 @@ small{font-size:14px;opacity:.85}
     <fieldset><legend>O que apagar na marca</legend>
       <div class="seg" id="modo"><button type="button" data-v="letras">Só as letras</button><button type="button" data-v="area">Área toda</button></div>
     </fieldset>
+    <fieldset id="blocoJeito" hidden><legend>Qualidade do vídeo</legend>
+      <div class="seg" id="jeito"><button type="button" data-v="capricho">Caprichado</button><button type="button" data-v="rapido">Rápido</button></div>
+      <small>Caprichado demora mais, mas separa a legenda da estampa e procura o fundo de verdade em outros momentos do vídeo.</small>
+    </fieldset>
     <div id="blocoLetras">
       <span class="t">Cor da letra</span>
       <div class="seg" id="cores"></div>
@@ -89,7 +93,8 @@ small{font-size:14px;opacity:.85}
     <small>O arquivo não sai do seu aparelho. Use em conteúdo seu ou que você tem permissão para editar.</small>
   </aside>
 </main>
-<script src="limpar.js"></script>
+<script src="limpar.js?v=2"></script>
+<script src="video.js?v=2"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
@@ -100,7 +105,7 @@ const leitura = { willReadFrequently: true };
 
 let W = 0, H = 0, orig, limpo, video = null, arquivo = null, nome = 'exemplo';
 let formas = [], areas = null, pronto = null, vez = 0, exportando = false;
-const cfg = { ferramenta: 'ret', modo: 'letras', cor: [255, 255, 255], tolerancia: 55, contorno: 9, grossura: 4 };
+const cfg = { ferramenta: 'ret', modo: 'letras', cor: [255, 255, 255], tolerancia: 55, contorno: 9, grossura: 4, jeito: 'capricho' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('borracha') || '{}')); } catch {}
 const guarda = () => { try { localStorage.setItem('borracha', JSON.stringify(cfg)); } catch {} };
 const diz = (t) => { $('recado').textContent = t; };
@@ -122,7 +127,7 @@ const pinta = (c, f) => {
 function calculaAreas() {
   if (areas) return areas;
   if (!formas.length) return (areas = []);
-  const folga = (b) => (video ? 24 : Math.min(700, Math.max(60, 0.8 * Math.max(b[2] - b[0], b[3] - b[1])))) + cfg.contorno * escala();
+  const folga = (b) => (video ? 48 * Math.max(1, Math.min(W, H) / 720) : Math.min(700, Math.max(60, 0.8 * Math.max(b[2] - b[0], b[3] - b[1])))) + cfg.contorno * escala();
   let gs = formas.map(caixa), mudou = true;
   while (mudou) {
     mudou = false;
@@ -177,7 +182,8 @@ async function refaz() {
   const eu = ++vez, c = limpo.getContext('2d', leitura);
   pronto = null;
   c.drawImage(orig, 0, 0); limpaRapido(c); mostra();
-  if (video || !formas.length) return;
+  if (!formas.length || exportando) return;
+  if (video) { if (cfg.jeito === 'capricho' && video.paused) previaCaprichada(eu, c); return; }
   // Foto: mostra a versão rápida na hora e depois troca pela caprichada.
   const o = orig.getContext('2d', leitura), feitos = [];
   if (nome !== 'exemplo') diz('Caprichando no fundo…');
@@ -213,7 +219,8 @@ function tamanho(w, h) {
 const CORES = [['Branco', [255, 255, 255]], ['Amarelo', [255, 225, 40]], ['Preto', [0, 0, 0]]];
 let pegando = false;
 function botoes() {
-  for (const g of ['ferramenta', 'modo']) for (const b of $(g).children) b.setAttribute('aria-pressed', b.dataset.v === cfg[g]);
+  $('blocoJeito').hidden = !video;
+  for (const g of ['ferramenta', 'modo', 'jeito']) for (const b of $(g).children) b.setAttribute('aria-pressed', b.dataset.v === cfg[g]);
   $('blocoPincel').hidden = cfg.ferramenta !== 'pincel';
   $('blocoLetras').hidden = cfg.modo !== 'letras';
   $('cores').replaceChildren(...[...CORES, ['Pegar da imagem', null]].map(([n, c]) => {
@@ -230,7 +237,7 @@ function botoes() {
   $('salvar').disabled = exportando || nome === 'exemplo';
   $('barraVideo').hidden = !video;
 }
-for (const g of ['ferramenta', 'modo']) $(g).onclick = (e) => { const v = e.target.dataset.v; if (v) { cfg[g] = v; g === 'modo' ? mudou() : (guarda(), botoes()); } };
+for (const g of ['ferramenta', 'modo', 'jeito']) $(g).onclick = (e) => { const v = e.target.dataset.v; if (v) { cfg[g] = v; g !== 'ferramenta' ? mudou() : (guarda(), botoes()); } };
 for (const g of ['tolerancia', 'contorno', 'grossura']) { $(g).value = cfg[g]; $(g).oninput = () => { cfg[g] = +$(g).value; g === 'grossura' ? guarda() : mudou(); }; }
 $('desfazer').onclick = () => { formas.pop(); mudou(); };
 $('zerar').onclick = () => { formas = []; mudou(); };
@@ -288,8 +295,8 @@ async function abre(f) {
       fecha(); video = v; tamanho(v.videoWidth & ~1, v.videoHeight & ~1);
       v.muted = false; $('tempo').max = v.duration; $('tempo').value = 0;
       v.onseeked = () => { if (v.paused) quadroAtual(); };
-      v.onended = v.onpause = () => { $('tocar').textContent = 'Tocar'; };
-      v.onplay = () => { $('tocar').textContent = 'Pausar'; roda(); };
+      v.onended = v.onpause = () => { $('tocar').textContent = 'Tocar'; if (video === v && !v.seeking) quadroAtual(); };
+      v.onplay = () => { $('tocar').textContent = 'Pausar'; if (formas.length && cfg.jeito === 'capricho') diz('Tocando, aparece só a versão rápida. Pause para ver a caprichada.'); roda(); };
       v.currentTime = Math.min(0.05, v.duration / 2);
     } else {
       const i = new Image(); i.src = url; await i.decode();
@@ -367,19 +374,88 @@ $('guardar').onclick = async () => {
       : `Não deu para salvar por aqui (${cod}). ` + MANUAL);
   } finally { $('guardar').disabled = false; }
 };
+
+// ---------- Vídeo caprichado ----------
+// Um segundo leitor vai na frente do vídeo juntando quadros-chave; o motor (video.js) usa os de antes e os de depois.
+async function abreLeitor() {
+  if (!window.Mediabunny) await carrega('mediabunny.js');
+  const M = window.Mediabunny, ent = new M.Input({ source: new M.BlobSource(arquivo), formats: M.ALL_FORMATS });
+  return new M.VideoSampleSink(await ent.getPrimaryVideoTrack());
+}
+function criaCapricho(sink, inicio, fim) {
+  const s = Math.min(1, 720 / Math.min(W, H)); // trabalha em 720p: mais rápido, e só a parte apagada é ampliada
+  const grupos = calculaAreas().map((a) => {
+    const w = Math.max(48, Math.round(a.w * s)), h = Math.max(48, Math.round(a.h * s)), m = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = a.m[Math.min(a.h - 1, Math.floor((y + 0.5) * a.h / h)) * a.w + Math.min(a.w - 1, Math.floor((x + 0.5) * a.w / w))];
+    const k = nova(w, h).getContext('2d', leitura);
+    const motor = new LimparVideo.Tempo(w, h, m, { modo: cfg.modo, cor: cfg.cor, tolerancia: cfg.tolerancia * 0.85, contorno: 7, extra: cfg.contorno - 9, largura: 720 });
+    return { a, w, h, k, motor };
+  });
+  const leitor = sink.samples(inicio, fim); let proxima = -1e9, acabou = false, t0 = null, ultima = -1e9;
+  const recorta = (g, desenha) => { g.k.setTransform(g.w / g.a.w, 0, 0, g.h / g.a.h, -g.a.x * g.w / g.a.w, -g.a.y * g.h / g.a.h); desenha(g.k); g.k.resetTransform(); return g.k.getImageData(0, 0, g.w, g.h); };
+  return {
+    async adianta(t, parar = () => false) {
+      while (!acabou && ultima < t + LimparVideo.ALCANCE) {
+        const { value: q, done } = await leitor.next(); if (done) { acabou = true; break; }
+        t0 ??= inicio === undefined ? q.timestamp : 0; const tq = q.timestamp - t0; ultima = tq;
+        if (tq >= proxima - 0.004) { for (const g of grupos) g.motor.novaChave(tq, recorta(g, (c) => q.draw(c, 0, 0, W, H)).data); proxima = tq + LimparVideo.PASSO; }
+        q.close(); if (parar()) return;
+      }
+      for (const g of grupos) g.motor.esquece(t);
+    },
+    // Limpa o quadro que está no canvas `fonte` e desenha o resultado em `c`.
+    async limpa(t, fonte, c) {
+      let achou = false;
+      for (const g of grupos) {
+        const img = recorta(g, (k) => k.drawImage(fonte, 0, 0, W, H)); if (!g.motor.chaves.length) continue;
+        await g.motor.limpa(t, img.data);
+        const m = g.motor.mascara, alfa = Limpar.dilatar(m, g.w, g.h, 1);
+        for (let i = 0; i < alfa.length; i++) { if (m[i]) achou = true; img.data[i * 4 + 3] = alfa[i] ? 255 : 0; }
+        g.k.putImageData(img, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(g.k.canvas, g.a.x, g.a.y, g.a.w, g.a.h);
+      }
+      return achou;
+    },
+    fecha() { leitor.return?.(); },
+  };
+}
+let leitorPrevia = null;
+async function previaCaprichada(eu, c) {
+  const velha = () => eu !== vez || exportando;
+  await new Promise((ok) => setTimeout(ok, 250)); if (velha()) return;
+  let cap = null;
+  try {
+    diz('Procurando a legenda e o fundo atrás dela…');
+    if (leitorPrevia?.arquivo !== arquivo) leitorPrevia = { arquivo, sink: await abreLeitor() };
+    const t = video.currentTime, A = LimparVideo.ALCANCE;
+    cap = criaCapricho(leitorPrevia.sink, Math.max(0, t - A), t + A);
+    await cap.adianta(t, velha); if (velha()) return;
+    const f = nova(W, H), k = f.getContext('2d'); k.drawImage(orig, 0, 0);
+    const achou = await cap.limpa(t, orig, k); if (velha()) return;
+    c.drawImage(f, 0, 0); mostra();
+    diz(achou ? 'É assim que vai ficar neste momento do vídeo. Confira em outros pontos ou finalize.' : 'Não achei legenda dessa cor na marca. Confira a cor da letra ou use "Área toda".');
+  } catch { if (!velha()) diz('Não consegui mostrar a prévia caprichada, mas você pode finalizar.'); }
+  finally { cap?.fecha(); }
+}
 const carrega = (src) => new Promise((ok, erro) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => erro(new Error('biblioteca')); document.head.append(s); });
 
 let conversao = null, cancelou = false;
 async function exportaVideo() {
   if (!('VideoEncoder' in window)) { diz('Este navegador não sabe gravar vídeo. Atualize o iPhone (iOS 16.4 ou mais novo) ou use o Chrome no computador.'); return null; }
   if (!window.Mediabunny) await carrega('mediabunny.js');
+  const cap = cfg.jeito === 'capricho' ? criaCapricho(await abreLeitor()) : null; let t0 = null;
   const M = window.Mediabunny, c = nova(W, H), k = c.getContext('2d', leitura);
   const saida = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
   conversao = await M.Conversion.init({
     input: new M.Input({ source: new M.BlobSource(arquivo), formats: M.ALL_FORMATS }), output: saida,
     video: {
       forceTranscode: true, allowTransformationMetadata: false, quality: M.QUALITY_VERY_HIGH, processedWidth: W, processedHeight: H,
-      process: (q) => { q.draw(k, 0, 0, W, H); limpaRapido(k); return c; },
+      process: async (q) => {
+        q.draw(k, 0, 0, W, H); if (!cap) { limpaRapido(k); return c; }
+        t0 ??= q.timestamp; const t = q.timestamp - t0;
+        await cap.adianta(t, () => cancelou); if (!cancelou) await cap.limpa(t, c, k);
+        await new Promise((ok) => setTimeout(ok)); // deixa a tela atualizar e o Cancelar funcionar
+        return c;
+      },
     },
   });
   if (!conversao.isValid || !conversao.utilizedTracks.some((t) => t.type === 'video')) throw new Error('formato');
@@ -387,10 +463,10 @@ async function exportaVideo() {
   const ini = Date.now();
   conversao.onProgress = (p) => {
     $('prog').value = p; const s = (Date.now() - ini) / 1000;
-    diz(`Limpando o vídeo: ${Math.round(p * 100)}%` + (p > 0.05 && s > 3 ? `, faltam uns ${Math.ceil(s / p - s)} s.` : '.') + ' Deixe esta tela aberta.');
+    diz(`Limpando o vídeo: ${Math.round(p * 100)}%` + (p > 0.05 && s > 3 ? `, faltam ${s / p - s > 90 ? `uns ${Math.ceil((s / p - s) / 60)} min` : `uns ${Math.ceil(s / p - s)} s`}.` : '.') + ' Deixe esta tela aberta.');
   };
   if (cancelou) return null;
-  await conversao.execute();
+  try { await conversao.execute(); } finally { cap?.fecha(); }
   return { blob: new Blob([saida.target.buffer], { type: 'video/mp4' }), semSom };
 }
 $('cancelar').onclick = () => { cancelou = true; conversao?.cancel(); };

@@ -28,14 +28,9 @@
     return dilatar(m, w, h, contorno);
   }
 
-  // Preenchimento rápido (vídeo): puxa as cores da borda para dentro, do borrão para o detalhe.
-  function preencherRapido(px, m, w, h) {
-    let W = w, H = h, c = new Float32Array(w * h * 3), p = new Float32Array(w * h), algum = false;
-    for (let i = 0; i < p.length; i++) if (!m[i]) {
-      p[i] = 1; algum = true;
-      c[i * 3] = px[i * 4]; c[i * 3 + 1] = px[i * 4 + 1]; c[i * 3 + 2] = px[i * 4 + 2];
-    }
-    if (!algum) return;
+  // Espalha valores conhecidos (peso p) para dentro dos buracos, do borrão para o detalhe.
+  function espalhar(c, p, w, h) {
+    let W = w, H = h;
     const niveis = [{ c, p, W, H }];
     while (W > 1 || H > 1) {
       const w2 = (W + 1) >> 1, h2 = (H + 1) >> 1, c2 = new Float32Array(w2 * h2 * 3), p2 = new Float32Array(w2 * h2);
@@ -64,9 +59,18 @@
         }
       }
     }
-    c = niveis[0].c;
+  }
+
+  // Preenchimento rápido: puxa as cores da borda para dentro.
+  function preencherRapido(px, m, w, h) {
+    const c = new Float32Array(w * h * 3), p = new Float32Array(w * h), buraco = [];
+    for (let i = 0; i < p.length; i++) {
+      if (m[i]) { buraco.push(i); continue; }
+      p[i] = 1; c[i * 3] = px[i * 4]; c[i * 3 + 1] = px[i * 4 + 1]; c[i * 3 + 2] = px[i * 4 + 2];
+    }
+    if (buraco.length === p.length || !buraco.length) return;
+    espalhar(c, p, w, h);
     // Algumas passadas de suavização tiram os degraus.
-    const buraco = []; for (let i = 0; i < m.length; i++) if (m[i]) buraco.push(i);
     for (let v = 0; v < 6; v++) for (const i of buraco) {
       const x = i % w, y = (i / w) | 0, e = x ? i - 1 : i, d = x < w - 1 ? i + 1 : i, s = y ? i - w : i, b = y < h - 1 ? i + w : i;
       for (let q = 0; q < 3; q++) c[i * 3 + q] = (c[e * 3 + q] + c[d * 3 + q] + c[s * 3 + q] + c[b * 3 + q]) / 4;
@@ -174,5 +178,5 @@
     return true;
   }
 
-  raiz.Limpar = { dilatar, mascaraLetras, preencherRapido, preencherTextura };
+  raiz.Limpar = { dilatar, espalhar, mascaraLetras, preencherRapido, preencherTextura };
 })(globalThis);
