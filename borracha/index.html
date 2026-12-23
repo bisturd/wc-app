@@ -52,7 +52,7 @@ small{font-size:14px;opacity:.85}
 <body>
 <header>
   <h1>Borracha</h1>
-  <label class="arq forte">Abrir foto ou vídeo<input id="arquivo" type="file" accept="image/*,video/*"></label>
+  <label class="arq forte">Abrir foto ou vídeo<input id="arquivo" type="file" accept="video/*,image/*,.mp4,.mov,.m4v"></label>
 </header>
 <main>
   <section id="palco" aria-label="Imagem">
@@ -93,14 +93,15 @@ small{font-size:14px;opacity:.85}
     <small>O arquivo não sai do seu aparelho. Use em conteúdo seu ou que você tem permissão para editar.</small>
   </aside>
 </main>
-<script src="limpar.js?v=2"></script>
-<script src="video.js?v=2"></script>
+<script src="limpar.js?v=3"></script>
+<script src="video.js?v=3"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
 const tela = $('tela'), ctx = tela.getContext('2d');
 const marcas = $('marcas'), mctx = marcas.getContext('2d');
 const nova = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const solta = (c) => { if (c) c.width = c.height = 0; }; // o iPhone limita a memória dos canvas: devolve na hora
 const leitura = { willReadFrequently: true };
 
 let W = 0, H = 0, orig, limpo, video = null, arquivo = null, nome = 'exemplo';
@@ -149,6 +150,7 @@ function calculaAreas() {
     for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0;
     return { x, y, w, h, m };
   }).filter(Boolean);
+  solta(mc.canvas);
   return areas;
 }
 const escala = () => Math.max(W, H) / 1280;
@@ -207,8 +209,10 @@ async function refaz() {
 let agendado = 0;
 const mudou = () => { areas = null; escondePronto(); guarda(); clearTimeout(agendado); agendado = setTimeout(refaz, 120); desenhaMarcas(); botoes(); };
 
+let quadroPrevia = null;
 function tamanho(w, h) {
   W = w; H = h;
+  solta(orig); solta(limpo); solta(quadroPrevia); quadroPrevia = null;
   for (const c of [tela, marcas]) { c.width = w; c.height = h; }
   orig = nova(w, h); limpo = nova(w, h);
   orig.getContext('2d', leitura); limpo.getContext('2d', leitura);
@@ -288,35 +292,47 @@ async function abre(f) {
   try {
     if (ehVideo) {
       const v = document.createElement('video');
-      v.muted = v.playsInline = true; v.preload = 'auto'; v.src = url;
-      const ok = espera(v, 'loadeddata');
-      v.play().then(() => v.pause()).catch(() => {}); // o iPhone só carrega o quadro depois de um play
-      await ok; v.pause();
-      fecha(); video = v; tamanho(v.videoWidth & ~1, v.videoHeight & ~1);
-      v.muted = false; $('tempo').max = v.duration; $('tempo').value = 0;
+      v.muted = v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = url; v.load();
+      const ate = (ev, ms) => Promise.race([espera(v, ev).then(() => true, () => false), new Promise((ok) => setTimeout(ok, ms, false))]);
+      const quadro = ate('loadeddata', 5000);
+      v.play().then(() => v.pause()).catch(() => {}); // o iPhone só carrega o quadro depois de um play (e nega no modo de pouca energia)
+      await quadro; v.pause();
+      let lw = v.videoWidth, lh = v.videoHeight;
+      if (!lw) { // o tocador do navegador não abriu: tenta pelo nosso leitor
+        const q = await (await abreLeitor(f)).getSample(0); if (!q) throw new Error('sem quadro');
+        lw = q.displayWidth; lh = q.displayHeight; q.close();
+      }
+      const kv = Math.min(1, 1080 / Math.min(lw, lh)); lw = Math.round(lw * kv) & ~1; lh = Math.round(lh * kv) & ~1; // 4K vira 1080p: cabe na memória
+      fecha(); video = v; tamanho(lw, lh);
+      v.muted = false; $('tempo').max = v.duration || 1; $('tempo').value = 0;
       v.onseeked = () => { if (v.paused) quadroAtual(); };
       v.onended = v.onpause = () => { $('tocar').textContent = 'Tocar'; if (video === v && !v.seeking) quadroAtual(); };
       v.onplay = () => { $('tocar').textContent = 'Pausar'; if (formas.length && cfg.jeito === 'capricho') diz('Tocando, aparece só a versão rápida. Pause para ver a caprichada.'); roda(); };
-      v.currentTime = Math.min(0.05, v.duration / 2);
+      v.currentTime = Math.min(0.05, (v.duration || 1) / 2);
     } else {
       const i = new Image(); i.src = url; await i.decode();
       const k = Math.min(1, 4096 / Math.max(i.naturalWidth, i.naturalHeight));
       fecha(); tamanho(Math.round(i.naturalWidth * k), Math.round(i.naturalHeight * k));
       orig.getContext('2d').drawImage(i, 0, 0, W, H); URL.revokeObjectURL(url);
     }
-    arquivo = f; nome = f.name.replace(/\.[^.]+$/, '') || 'arquivo';
+    arquivo = f; if (ehVideo) await pegaQuadro(); nome = f.name.replace(/\.[^.]+$/, '') || 'arquivo';
     $('corte').value = 0; await refaz(); desenhaMarcas(); botoes();
     diz(ehVideo ? 'Vá até um momento com legenda e arraste por cima dela. A marca vale para o vídeo inteiro.' : 'Arraste por cima do que quer tirar.');
-  } catch { URL.revokeObjectURL(url); diz('Não consegui abrir esse arquivo. Tente uma foto JPG/PNG ou um vídeo MP4/MOV.'); }
+  } catch (e) { URL.revokeObjectURL(url); diz(`Não consegui abrir esse arquivo (${f.type || 'tipo desconhecido'}, ${Math.round(f.size / 1e6)} MB: ${e?.message || e?.name || 'erro'}). Me mande um print desta mensagem.`); }
 }
 $('arquivo').onchange = (e) => { abre(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); abre(e.dataTransfer.files[0]); });
 
-function quadroAtual() { if (!video) return; orig.getContext('2d').drawImage(video, 0, 0, W, H); refaz(); }
+async function pegaQuadro() {
+  const o = orig.getContext('2d');
+  if (video.readyState >= 2) { o.drawImage(video, 0, 0, W, H); return; }
+  const q = await (await leitorDoArquivo()).getSample(+$('tempo').value || 0); if (q) { q.draw(o, 0, 0, W, H); q.close(); }
+}
+async function quadroAtual() { if (!video) return; if (video.readyState >= 2) orig.getContext('2d').drawImage(video, 0, 0, W, H); else await pegaQuadro().catch(() => {}); refaz(); }
 function roda() { if (!video || video.paused) return; quadroAtual(); $('tempo').value = video.currentTime; requestAnimationFrame(roda); }
 $('tocar').onclick = () => { if (!exportando) video.paused ? video.play() : video.pause(); };
-$('tempo').oninput = () => { video.pause(); video.currentTime = +$('tempo').value; };
+$('tempo').oninput = () => { video.pause(); video.currentTime = +$('tempo').value; if (video.readyState < 1) quadroAtual(); };
 
 // ---------- Salvar ----------
 // Dois passos de propósito: preparar o arquivo demora, e o iPhone só deixa salvar logo depois de um toque.
@@ -377,9 +393,13 @@ $('guardar').onclick = async () => {
 
 // ---------- Vídeo caprichado ----------
 // Um segundo leitor vai na frente do vídeo juntando quadros-chave; o motor (video.js) usa os de antes e os de depois.
-async function abreLeitor() {
+async function leitorDoArquivo() {
+  if (leitorPrevia?.arquivo !== arquivo) leitorPrevia = { arquivo, sink: await abreLeitor() };
+  return leitorPrevia.sink;
+}
+async function abreLeitor(arq = arquivo) {
   if (!window.Mediabunny) await carrega('mediabunny.js');
-  const M = window.Mediabunny, ent = new M.Input({ source: new M.BlobSource(arquivo), formats: M.ALL_FORMATS });
+  const M = window.Mediabunny, ent = new M.Input({ source: new M.BlobSource(arq), formats: M.ALL_FORMATS });
   return new M.VideoSampleSink(await ent.getPrimaryVideoTrack());
 }
 function criaCapricho(sink, inicio, fim) {
@@ -415,7 +435,7 @@ function criaCapricho(sink, inicio, fim) {
       }
       return achou;
     },
-    fecha() { leitor.return?.(); },
+    fecha() { leitor.return?.(); for (const g of grupos) { solta(g.k.canvas); g.motor.chaves = []; g.motor.antes = null; } },
   };
 }
 let leitorPrevia = null;
@@ -425,11 +445,11 @@ async function previaCaprichada(eu, c) {
   let cap = null;
   try {
     diz('Procurando a legenda e o fundo atrás dela…');
-    if (leitorPrevia?.arquivo !== arquivo) leitorPrevia = { arquivo, sink: await abreLeitor() };
-    const t = video.currentTime, A = LimparVideo.ALCANCE;
-    cap = criaCapricho(leitorPrevia.sink, Math.max(0, t - A), t + A);
+    const sink = await leitorDoArquivo();
+    const t = video.readyState >= 2 ? video.currentTime : +$('tempo').value, A = LimparVideo.ALCANCE;
+    cap = criaCapricho(sink, Math.max(0, t - A), t + A);
     await cap.adianta(t, velha); if (velha()) return;
-    const f = nova(W, H), k = f.getContext('2d'); k.drawImage(orig, 0, 0);
+    const f = (quadroPrevia ||= nova(W, H)), k = f.getContext('2d'); k.drawImage(orig, 0, 0);
     const achou = await cap.limpa(t, orig, k); if (velha()) return;
     c.drawImage(f, 0, 0); mostra();
     diz(achou ? 'É assim que vai ficar neste momento do vídeo. Confira em outros pontos ou finalize.' : 'Não achei legenda dessa cor na marca. Confira a cor da letra ou use "Área toda".');
@@ -466,7 +486,7 @@ async function exportaVideo() {
     diz(`Limpando o vídeo: ${Math.round(p * 100)}%` + (p > 0.05 && s > 3 ? `, faltam ${s / p - s > 90 ? `uns ${Math.ceil((s / p - s) / 60)} min` : `uns ${Math.ceil(s / p - s)} s`}.` : '.') + ' Deixe esta tela aberta.');
   };
   if (cancelou) return null;
-  try { await conversao.execute(); } finally { cap?.fecha(); }
+  try { await conversao.execute(); } finally { cap?.fecha(); solta(c); }
   return { blob: new Blob([saida.target.buffer], { type: 'video/mp4' }), semSom };
 }
 $('cancelar').onclick = () => { cancelou = true; conversao?.cancel(); };
