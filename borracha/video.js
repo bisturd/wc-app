@@ -57,6 +57,10 @@
         const vivo = cand.slice();
         for (const k of lado.slice(0, 14)) for (let i = 0; i < n; i++) if (vivo[i]) { if (k.cand[i]) { total[i]++; sim[i] += k.palpite[i]; } else vivo[i] = 0; }
       }
+      // `certeza` é mais exigente: serve para recolocar a legenda sem levar pedaços da estampa junto.
+      const certeza = new Uint8Array(n); for (let i = 0; i < n; i++) if (total[i] && sim[i] / total[i] >= 0.5) certeza[i] = 1;
+      this.semPontinhos(certeza, 30); const vc = dilatar(certeza, w, h, 2); for (let i = 0; i < n; i++) if (vc[i] && cand[i] && total[i] >= 3) certeza[i] = 1;
+      this.certeza = certeza;
       const sai = new Uint8Array(n); for (let i = 0; i < n; i++) if (total[i] && sim[i] / total[i] >= 0.35) sai[i] = 1;
       this.semPontinhos(sai, 14);
       const viz = dilatar(sai, w, h, 2); for (let i = 0; i < n; i++) if (viz[i] && cand[i] && total[i] >= 3) sai[i] = 1;
@@ -240,6 +244,19 @@
     }
 
     // ---------- Limpar um quadro ----------
+    // Quanto de cada ponto é legenda (0 a 255), para colar de volta por cima do vídeo espelhado.
+    // Letra e miolo do contorno: inteiros. Beirada: pela diferença entre o original e o limpo.
+    transparencia(orig, limpo) {
+      const { w, h } = this, a = new Uint8Array(w * h); if (this.cfg.modo === 'area') { for (let i = 0; i < a.length; i++) a[i] = this.area[i] * 255; return a; }
+      const c = this.contorno || 2, miolo = dilatar(this.certeza, w, h, Math.max(0, c - 2)), beira = dilatar(this.certeza, w, h, c);
+      for (let i = 0; i < a.length; i++) {
+        if (miolo[i]) { a[i] = 255; continue; } if (!beira[i]) continue;
+        const d = Math.abs(orig[i * 4] - limpo[i * 4]) + Math.abs(orig[i * 4 + 1] - limpo[i * 4 + 1]) + Math.abs(orig[i * 4 + 2] - limpo[i * 4 + 2]);
+        a[i] = Math.max(0, Math.min(255, (d - 40) * 1.6));
+      }
+      return a;
+    }
+
     // px: recorte RGBA do instante t (é alterado). As chaves de t-ALCANCE até t+ALCANCE já devem estar aqui.
     async limpa(t, px) {
       const { w, h, gx, gy, chaves } = this, n = w * h, orig = px.slice();

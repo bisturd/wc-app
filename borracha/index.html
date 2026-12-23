@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Borracha de legendas</title>
-<meta name="claude:search" content="Ferramenta para apagar legendas, textos e marcas d'água de fotos e vídeos. A pessoa abre um arquivo, marca o que quer tirar com retângulo ou pincel, compara antes e depois e salva o resultado. Tudo roda no próprio aparelho. Visual rosa de borracha escolar com azul. Removedor de texto, limpador de vídeo, inpainting.">
+<meta name="claude:search" content="Ferramenta para espelhar vídeos mantendo a legenda legível e para apagar legendas, textos e marcas d'água de fotos e vídeos. A pessoa abre um arquivo, marca o que quer tirar com retângulo ou pincel, compara antes e depois e salva o resultado. Tudo roda no próprio aparelho. Visual rosa de borracha escolar com azul. Removedor de texto, limpador de vídeo, inpainting.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="apple-mobile-web-app-title" content="Borracha">
@@ -43,6 +43,7 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--azul)}
 #barra input{accent-color:#f7b3bd;flex:1}
 .bola{width:18px;height:18px;border-radius:50%;border:1.5px solid #888;margin-right:7px}
 progress{width:100%;height:12px;accent-color:var(--azul)}
+summary{font-weight:500;cursor:pointer;min-height:44px;display:flex;align-items:center}summary::before{content:'+';width:1.2em;font-weight:800}details[open]>summary::before{content:'–'}details>*+*{margin-top:16px}
 #pronto{display:grid;gap:10px;scroll-margin:12px}#previa>*{display:block;width:100%;max-height:50vh;object-fit:contain;border-radius:10px;-webkit-touch-callout:default}#aviso{margin:0}
 #recado{margin:0;min-height:1.5em}
 small{font-size:14px;opacity:.85}
@@ -63,7 +64,12 @@ small{font-size:14px;opacity:.85}
     </div>
   </section>
   <aside>
-    <p id="recado" role="status">Este é um exemplo. Abra o seu arquivo e arraste o dedo por cima do que quer tirar.</p>
+    <p id="recado" role="status">Este é um exemplo. Abra um vídeo: eu acho a legenda, espelho e devolvo com ela certa.</p>
+    <fieldset id="blocoTarefa" hidden><legend>O que fazer com o vídeo</legend>
+      <div class="seg" id="tarefa"><button type="button" data-v="espelhar">Espelhar com a legenda certa</button><button type="button" data-v="apagar">Só apagar a legenda</button></div>
+      <button type="button" id="achar" style="margin-top:8px;width:100%">Procurar a legenda de novo</button>
+    </fieldset>
+    <details id="ajustes" open><summary>Marcar à mão e ajustes</summary>
     <fieldset><legend>Marcar com</legend>
       <div class="seg" id="ferramenta"><button type="button" data-v="ret">Retângulo</button><button type="button" data-v="pincel">Pincel</button></div>
       <div id="blocoPincel"><label class="t" for="grossura" style="margin-top:10px">Grossura do pincel</label><input id="grossura" type="range" min="1" max="15" value="4"></div>
@@ -82,6 +88,7 @@ small{font-size:14px;opacity:.85}
       <label class="t" for="tolerancia" style="margin-top:12px">Variação da cor</label><input id="tolerancia" type="range" min="10" max="120" value="55">
       <label class="t" for="contorno">Contorno e sombra da letra</label><input id="contorno" type="range" min="1" max="24" value="9">
     </div>
+    </details>
     <div id="andamento" hidden><progress id="prog" max="1" value="0"></progress><button type="button" id="cancelar" style="margin-top:8px">Cancelar</button></div>
     <button type="button" id="salvar" class="forte">Finalizar foto</button>
     <div id="pronto" hidden>
@@ -93,8 +100,8 @@ small{font-size:14px;opacity:.85}
     <small>O arquivo não sai do seu aparelho. Use em conteúdo seu ou que você tem permissão para editar.</small>
   </aside>
 </main>
-<script src="limpar.js?v=3"></script>
-<script src="video.js?v=3"></script>
+<script src="limpar.js?v=4"></script>
+<script src="video.js?v=4"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
@@ -106,7 +113,7 @@ const leitura = { willReadFrequently: true };
 
 let W = 0, H = 0, orig, limpo, video = null, arquivo = null, nome = 'exemplo';
 let formas = [], areas = null, pronto = null, vez = 0, exportando = false;
-const cfg = { ferramenta: 'ret', modo: 'letras', cor: [255, 255, 255], tolerancia: 55, contorno: 9, grossura: 4, jeito: 'capricho' };
+const cfg = { ferramenta: 'ret', modo: 'letras', cor: [255, 255, 255], tolerancia: 55, contorno: 9, grossura: 4, jeito: 'capricho', tarefa: 'espelhar' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('borracha') || '{}')); } catch {}
 const guarda = () => { try { localStorage.setItem('borracha', JSON.stringify(cfg)); } catch {} };
 const diz = (t) => { $('recado').textContent = t; };
@@ -183,9 +190,9 @@ function desenhaMarcas(viva) {
 async function refaz() {
   const eu = ++vez, c = limpo.getContext('2d', leitura);
   pronto = null;
-  c.drawImage(orig, 0, 0); limpaRapido(c); mostra();
+  c.drawImage(orig, 0, 0); if (!espelha()) limpaRapido(c); else if (!formas.length) vira(c, orig); mostra();
   if (!formas.length || exportando) return;
-  if (video) { if (cfg.jeito === 'capricho' && video.paused) previaCaprichada(eu, c); return; }
+  if (video) { if (capricha() && video.paused) previaCaprichada(eu, c); return; }
   // Foto: mostra a versão rápida na hora e depois troca pela caprichada.
   const o = orig.getContext('2d', leitura), feitos = [];
   if (nome !== 'exemplo') diz('Caprichando no fundo…');
@@ -223,8 +230,8 @@ function tamanho(w, h) {
 const CORES = [['Branco', [255, 255, 255]], ['Amarelo', [255, 225, 40]], ['Preto', [0, 0, 0]]];
 let pegando = false;
 function botoes() {
-  $('blocoJeito').hidden = !video;
-  for (const g of ['ferramenta', 'modo', 'jeito']) for (const b of $(g).children) b.setAttribute('aria-pressed', b.dataset.v === cfg[g]);
+  $('blocoTarefa').hidden = !video; $('blocoJeito').hidden = !video || espelha();
+  for (const g of ['ferramenta', 'modo', 'jeito', 'tarefa']) for (const b of $(g).children) b.setAttribute('aria-pressed', b.dataset.v === cfg[g]);
   $('blocoPincel').hidden = cfg.ferramenta !== 'pincel';
   $('blocoLetras').hidden = cfg.modo !== 'letras';
   $('cores').replaceChildren(...[...CORES, ['Pegar da imagem', null]].map(([n, c]) => {
@@ -241,7 +248,10 @@ function botoes() {
   $('salvar').disabled = exportando || nome === 'exemplo';
   $('barraVideo').hidden = !video;
 }
-for (const g of ['ferramenta', 'modo', 'jeito']) $(g).onclick = (e) => { const v = e.target.dataset.v; if (v) { cfg[g] = v; g !== 'ferramenta' ? mudou() : (guarda(), botoes()); } };
+const espelha = () => !!video && cfg.tarefa === 'espelhar';
+const capricha = () => espelha() || cfg.jeito === 'capricho';
+$('achar').onclick = () => { if (video && !exportando) { video.pause(); achaLegenda(); } };
+for (const g of ['ferramenta', 'modo', 'jeito', 'tarefa']) $(g).onclick = (e) => { const v = e.target.dataset.v; if (v) { cfg[g] = v; g !== 'ferramenta' ? mudou() : (guarda(), botoes()); } };
 for (const g of ['tolerancia', 'contorno', 'grossura']) { $(g).value = cfg[g]; $(g).oninput = () => { cfg[g] = +$(g).value; g === 'grossura' ? guarda() : mudou(); }; }
 $('desfazer').onclick = () => { formas.pop(); mudou(); };
 $('zerar').onclick = () => { formas = []; mudou(); };
@@ -264,7 +274,7 @@ marcas.onpointerdown = (e) => {
     pegando = false; diz('Cor escolhida.'); mudou(); return;
   }
   if (video && !video.paused) video.pause();
-  marcas.setPointerCapture(e.pointerId); vez++;
+  marcas.setPointerCapture(e.pointerId); vez++; procura++;
   viva = cfg.ferramenta === 'ret' ? { t: 'ret', x, y, x2: x, y2: y } : { t: 'pincel', r: cfg.grossura * Math.max(W, H) / 250, p: [[x, y]] };
   formas.push(viva); desenhaMarcas(viva);
 };
@@ -287,7 +297,7 @@ function fecha() { if (video) { video.pause(); URL.revokeObjectURL(video.src); v
 
 async function abre(f) {
   if (!f || exportando) return;
-  diz('Abrindo…'); vez++; escondePronto();
+  diz('Abrindo…'); vez++; procura++; escondePronto();
   const url = URL.createObjectURL(f), ehVideo = f.type.startsWith('video') || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
   try {
     if (ehVideo) {
@@ -307,7 +317,7 @@ async function abre(f) {
       v.muted = false; $('tempo').max = v.duration || 1; $('tempo').value = 0;
       v.onseeked = () => { if (v.paused) quadroAtual(); };
       v.onended = v.onpause = () => { $('tocar').textContent = 'Tocar'; if (video === v && !v.seeking) quadroAtual(); };
-      v.onplay = () => { $('tocar').textContent = 'Pausar'; if (formas.length && cfg.jeito === 'capricho') diz('Tocando, aparece só a versão rápida. Pause para ver a caprichada.'); roda(); };
+      v.onplay = () => { $('tocar').textContent = 'Pausar'; if (formas.length && capricha()) diz(espelha() ? 'Tocando o original. Pause para ver como vai ficar.' : 'Tocando, aparece só a versão rápida. Pause para ver a caprichada.'); roda(); };
       v.currentTime = Math.min(0.05, (v.duration || 1) / 2);
     } else {
       const i = new Image(); i.src = url; await i.decode();
@@ -317,7 +327,8 @@ async function abre(f) {
     }
     arquivo = f; if (ehVideo) await pegaQuadro(); nome = f.name.replace(/\.[^.]+$/, '') || 'arquivo';
     $('corte').value = 0; await refaz(); desenhaMarcas(); botoes();
-    diz(ehVideo ? 'Vá até um momento com legenda e arraste por cima dela. A marca vale para o vídeo inteiro.' : 'Arraste por cima do que quer tirar.');
+    $('ajustes').open = !ehVideo;
+    if (ehVideo) achaLegenda(); else diz('Arraste por cima do que quer tirar.');
   } catch (e) { URL.revokeObjectURL(url); diz(`Não consegui abrir esse arquivo (${f.type || 'tipo desconhecido'}, ${Math.round(f.size / 1e6)} MB: ${e?.message || e?.name || 'erro'}). Me mande um print desta mensagem.`); }
 }
 $('arquivo').onchange = (e) => { abre(e.target.files[0]); e.target.value = ''; };
@@ -391,6 +402,9 @@ $('guardar').onclick = async () => {
   } finally { $('guardar').disabled = false; }
 };
 
+// Desenha `fonte` espelhada em `c`.
+function vira(c, fonte) { c.save(); c.setTransform(-1, 0, 0, 1, W, 0); c.drawImage(fonte, 0, 0); c.restore(); }
+
 // ---------- Vídeo caprichado ----------
 // Um segundo leitor vai na frente do vídeo juntando quadros-chave; o motor (video.js) usa os de antes e os de depois.
 async function leitorDoArquivo() {
@@ -424,19 +438,67 @@ function criaCapricho(sink, inicio, fim) {
       for (const g of grupos) g.motor.esquece(t);
     },
     // Limpa o quadro que está no canvas `fonte` e desenha o resultado em `c`.
-    async limpa(t, fonte, c) {
+    // Com `letras` (outro canvas), separa também a legenda original, com fundo transparente.
+    async limpa(t, fonte, c, letras) {
       let achou = false;
       for (const g of grupos) {
         const img = recorta(g, (k) => k.drawImage(fonte, 0, 0, W, H)); if (!g.motor.chaves.length) continue;
-        await g.motor.limpa(t, img.data);
+        const antes = letras && img.data.slice(); await g.motor.limpa(t, img.data);
+        if (letras) {
+          const alfaL = g.motor.transparencia(antes, img.data), im = new ImageData(g.w, g.h); for (let i = 0; i < alfaL.length; i++) im.data[i * 4 + 3] = alfaL[i];
+          g.k.putImageData(im, 0, 0); g.l ||= nova(g.a.w, g.a.h); const l = g.l.getContext('2d');
+          l.globalCompositeOperation = 'copy'; l.imageSmoothingQuality = 'high'; l.drawImage(g.k.canvas, 0, 0, g.a.w, g.a.h);
+          l.globalCompositeOperation = 'source-in'; l.drawImage(fonte, -g.a.x, -g.a.y);
+          letras.drawImage(g.l, g.a.x, g.a.y);
+        }
         const m = g.motor.mascara, alfa = Limpar.dilatar(m, g.w, g.h, 1);
         for (let i = 0; i < alfa.length; i++) { if (m[i]) achou = true; img.data[i * 4 + 3] = alfa[i] ? 255 : 0; }
         g.k.putImageData(img, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(g.k.canvas, g.a.x, g.a.y, g.a.w, g.a.h);
       }
       return achou;
     },
-    fecha() { leitor.return?.(); for (const g of grupos) { solta(g.k.canvas); g.motor.chaves = []; g.motor.antes = null; } },
+    fecha() { leitor.return?.(); for (const g of grupos) { solta(g.k.canvas); solta(g.l); g.motor.chaves = []; g.motor.antes = null; } },
   };
+}
+// Acha a legenda sozinho: olha o quadro inteiro, pequeno, em três momentos do vídeo, e marca os blocos de letras.
+let procura = 0;
+async function achaLegenda() {
+  const eu = ++procura, meu = arquivo, velha = () => eu !== procura || meu !== arquivo || exportando;
+  clearTimeout(agendado); formas = []; areas = null; escondePronto(); mctx.clearRect(0, 0, W, H); botoes();
+  try {
+    diz('Procurando a legenda…');
+    const sink = await leitorDoArquivo(), s = 360 / Math.min(W, H), w = Math.round(W * s), h = Math.round(H * s), tudo = new Uint8Array(w * h).fill(1);
+    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 6, k = nova(w, h).getContext('2d', leitura);
+    for (const cor of [[255, 255, 255], [255, 225, 40]]) {
+      const soma = new Uint8Array(w * h);
+      for (const parte of dur < 3 ? [0.5] : [0.15, 0.5, 0.85]) {
+        const meio = dur * parte, motor = new LimparVideo.Tempo(w, h, tudo, { modo: 'letras', cor, tolerancia: 47, contorno: 4, largura: 360 });
+        let prox = -1; const it = sink.samples(Math.max(0, meio - 1.3), meio + 1.3);
+        for await (const q of it) { if (q.timestamp >= prox) { q.draw(k, 0, 0, w, h); motor.novaChave(q.timestamp, k.getImageData(0, 0, w, h).data); prox = q.timestamp + LimparVideo.PASSO; } q.close(); if (velha()) break; }
+        if (velha()) return;
+        await new Promise((ok) => setTimeout(ok));
+        // Três instantes da janela, para pegar também legenda que troca rápido.
+        const n = motor.chaves.length; for (const i of new Set([n >> 2, n >> 1, (n * 3) >> 2])) if (motor.chaves[i]) { motor.letras(motor.chaves[i]); motor.certeza.forEach((x, j) => { if (x) soma[j] = 1; }); }
+        await new Promise((ok) => setTimeout(ok)); if (velha()) return;
+      }
+      const caixas = blocosDeLetra(soma, w, h);
+      if (!caixas.length) continue;
+      cfg.cor = cor; cfg.modo = 'letras';
+      const f = 14; // folga
+      formas = caixas.map(([a, b, c, d]) => ({ t: 'ret', x: Math.max(0, (a - f) / s), y: Math.max(0, (b - f) / s), x2: Math.min(W, (c + f) / s), y2: Math.min(H, (d + f) / s) }));
+      solta(k.canvas); mudou(); return;
+    }
+    solta(k.canvas); $('ajustes').open = true; refaz(); botoes();
+    diz('Não achei a legenda sozinho. Arraste por cima dela, ou finalize assim para só espelhar.');
+  } catch (e) { if (!velha()) { $('ajustes').open = true; diz(`Não consegui procurar sozinho (${e?.message || e?.name}). Arraste por cima da legenda.`); } }
+}
+// Junta letras vizinhas em linhas. Só vale como legenda se tiver várias letras lado a lado.
+function blocosDeLetra(m, w, h) {
+  const comps = (g) => { const v = new Uint8Array(g.length), r = []; for (let i = 0; i < g.length; i++) if (g[i] && !v[i]) { const f = [i]; v[i] = 1; let b = [w, h, 0, 0]; for (let a = 0; a < f.length; a++) { const p = f[a], x = p % w, y = (p / w) | 0; b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; for (const j of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (j >= 0 && j < g.length && g[j] && !v[j]) { v[j] = 1; f.push(j); } } r.push({ b, n: f.length }); } return r; };
+  const letras = comps(m).filter(({ b, n }) => n >= 10 && b[3] - b[1] >= 5 && b[3] - b[1] < h * 0.12);
+  const g = new Uint8Array(w * h); for (const { b } of letras) for (let y = b[1]; y <= b[3]; y++) for (let x = Math.max(0, b[0] - 7); x <= Math.min(w - 1, b[2] + 7); x++) g[y * w + x] = 1;
+  return comps(g).map(({ b }) => ({ b, l: letras.filter((k) => k.b[0] >= b[0] && k.b[2] <= b[2] && k.b[1] >= b[1] && k.b[3] <= b[3]) }))
+    .filter(({ b, l }) => l.length >= 4 && b[2] - b[0] > 2.2 * (b[3] - b[1])).map(({ b }) => b);
 }
 let leitorPrevia = null;
 async function previaCaprichada(eu, c) {
@@ -450,9 +512,11 @@ async function previaCaprichada(eu, c) {
     cap = criaCapricho(sink, Math.max(0, t - A), t + A);
     await cap.adianta(t, velha); if (velha()) return;
     const f = (quadroPrevia ||= nova(W, H)), k = f.getContext('2d'); k.drawImage(orig, 0, 0);
-    const achou = await cap.limpa(t, orig, k); if (velha()) return;
-    c.drawImage(f, 0, 0); mostra();
-    diz(achou ? 'É assim que vai ficar neste momento do vídeo. Confira em outros pontos ou finalize.' : 'Não achei legenda dessa cor na marca. Confira a cor da letra ou use "Área toda".');
+    const esp = espelha(), l = esp ? nova(W, H) : null;
+    const achou = await cap.limpa(t, orig, k, l?.getContext('2d')); if (velha()) { solta(l); return; }
+    if (esp) { vira(c, f); c.drawImage(l, 0, 0); solta(l); } else c.drawImage(f, 0, 0);
+    mostra();
+    diz(achou ? 'É assim que vai ficar. Confira em outros pontos do vídeo e toque em Finalizar.' : 'Não achei legenda dessa cor na marca. Confira a cor da letra ou use "Área toda".');
   } catch { if (!velha()) diz('Não consegui mostrar a prévia caprichada, mas você pode finalizar.'); }
   finally { cap?.fecha(); }
 }
@@ -462,19 +526,21 @@ let conversao = null, cancelou = false;
 async function exportaVideo() {
   if (!('VideoEncoder' in window)) { diz('Este navegador não sabe gravar vídeo. Atualize o iPhone (iOS 16.4 ou mais novo) ou use o Chrome no computador.'); return null; }
   if (!window.Mediabunny) await carrega('mediabunny.js');
-  const cap = cfg.jeito === 'capricho' ? criaCapricho(await abreLeitor()) : null; let t0 = null;
+  const esp = espelha(), cap = capricha() && formas.length ? criaCapricho(await abreLeitor()) : null; let t0 = null;
   const M = window.Mediabunny, c = nova(W, H), k = c.getContext('2d', leitura);
+  const c2 = esp ? nova(W, H) : null, k2 = c2?.getContext('2d'), l = esp ? nova(W, H) : null, kl = l?.getContext('2d');
   const saida = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
   conversao = await M.Conversion.init({
     input: new M.Input({ source: new M.BlobSource(arquivo), formats: M.ALL_FORMATS }), output: saida,
     video: {
       forceTranscode: true, allowTransformationMetadata: false, quality: M.QUALITY_VERY_HIGH, processedWidth: W, processedHeight: H,
       process: async (q) => {
-        q.draw(k, 0, 0, W, H); if (!cap) { limpaRapido(k); return c; }
+        q.draw(k, 0, 0, W, H); if (!cap) { if (!esp) { limpaRapido(k); return c; } vira(k2, c); return c2; }
         t0 ??= q.timestamp; const t = q.timestamp - t0;
-        await cap.adianta(t, () => cancelou); if (!cancelou) await cap.limpa(t, c, k);
+        await cap.adianta(t, () => cancelou); kl?.clearRect(0, 0, W, H); if (!cancelou) await cap.limpa(t, c, k, kl);
+        if (esp) { vira(k2, c); k2.drawImage(l, 0, 0); }
         await new Promise((ok) => setTimeout(ok)); // deixa a tela atualizar e o Cancelar funcionar
-        return c;
+        return esp ? c2 : c;
       },
     },
   });
@@ -483,15 +549,15 @@ async function exportaVideo() {
   const ini = Date.now();
   conversao.onProgress = (p) => {
     $('prog').value = p; const s = (Date.now() - ini) / 1000;
-    diz(`Limpando o vídeo: ${Math.round(p * 100)}%` + (p > 0.05 && s > 3 ? `, faltam ${s / p - s > 90 ? `uns ${Math.ceil((s / p - s) / 60)} min` : `uns ${Math.ceil(s / p - s)} s`}.` : '.') + ' Deixe esta tela aberta.');
+    diz(`Fazendo o vídeo: ${Math.round(p * 100)}%` + (p > 0.05 && s > 3 ? `, faltam ${s / p - s > 90 ? `uns ${Math.ceil((s / p - s) / 60)} min` : `uns ${Math.ceil(s / p - s)} s`}.` : '.') + ' Deixe esta tela aberta.');
   };
   if (cancelou) return null;
-  try { await conversao.execute(); } finally { cap?.fecha(); solta(c); }
+  try { await conversao.execute(); } finally { cap?.fecha(); solta(c); solta(c2); solta(l); }
   return { blob: new Blob([saida.target.buffer], { type: 'video/mp4' }), semSom };
 }
 $('cancelar').onclick = () => { cancelou = true; conversao?.cancel(); };
 $('salvar').onclick = async () => {
-  if (!formas.length) { diz('Marque primeiro o que quer tirar.'); return; }
+  if (!formas.length && !espelha()) { diz('Marque primeiro o que quer tirar.'); return; }
   clearTimeout(agendado); areas = null;
   exportando = true; cancelou = false; botoes();
   const trava = [...document.querySelectorAll('aside fieldset,#blocoLetras,#barraVideo,header')]; trava.forEach((e) => { e.inert = true; });
@@ -499,7 +565,7 @@ $('salvar').onclick = async () => {
   try {
     if (video) {
       video.pause(); $('andamento').hidden = false; $('prog').value = 0; diz('Preparando o vídeo…');
-      r = await exportaVideo(); if (r) r.nome = nome + '-limpo.mp4';
+      r = await exportaVideo(); if (r) r.nome = nome + (espelha() ? '-espelhado.mp4' : '-limpo.mp4');
       else if (cancelou) diz('Cancelado.');
     } else {
       refaz(); await pronto;
